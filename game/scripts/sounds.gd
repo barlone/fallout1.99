@@ -5,7 +5,7 @@ extends Node3D
 const VOICES := 14
 ## Loudness in decibels; single sounds share one peak, loops share one average level.
 const LEVEL := {
-	"step_salt": -17.0, "step_clay": -17.0, "step_wood": -15.0, "step_tile": -16.0, "step_wet": -19.0, "step_claws": -20.0,
+	"step_salt": -13.0, "step_clay": -14.0, "step_wood": -15.0, "step_tile": -14.0, "step_wet": -19.0, "step_claws": -20.0,
 	"shot": -3.0, "swing": -11.0, "spit": -7.0, "bite": -7.0, "hit_soft": -5.0, "hit_shell": -5.0, "miss": -10.0,
 	"wake_gnawer": -8.0, "wake_spitter": -11.0, "death_gnawer": -6.0, "death_spitter": -7.0, "death_hero": -5.0, "guard": -13.0, "heal": -11.0,
 	"fight_start": -7.0, "fight_won": -13.0, "fight_lost": -11.0, "turn": -21.0, "news": -18.0,
@@ -105,6 +105,16 @@ func _build_buses() -> void:
 	var walls := AudioEffectLowPassFilter.new()
 	walls.cutoff_hz = 20000.0
 	AudioServer.add_bus_effect(AudioServer.get_bus_index("Outside"), walls)
+	# Rooms answer with a short, dull echo.
+	var echo := AudioEffectReverb.new()
+	echo.room_size = 0.22
+	echo.damping = 0.75
+	echo.spread = 0.6
+	echo.hipass = 0.15
+	echo.predelay_msec = 12.0
+	echo.predelay_feedback = 0.1
+	echo.wet = 0.0
+	AudioServer.add_bus_effect(AudioServer.get_bus_index("Effects"), echo)
 	var ceiling := AudioEffectHardLimiter.new()
 	ceiling.ceiling_db = -1.0
 	ceiling.pre_gain_db = 7.0 # the table above leaves room for many sounds at once
@@ -175,6 +185,7 @@ func _process(delta: float) -> void:
 	var filter := AudioServer.get_bus_effect(AudioServer.get_bus_index("Outside"), 0) as AudioEffectLowPassFilter
 	filter.cutoff_hz = 20000.0 * pow(0.05, under)
 	AudioServer.set_bus_volume_db(AudioServer.get_bus_index("Outside"), -5.0 * under)
+	(AudioServer.get_bus_effect(AudioServer.get_bus_index("Effects"), 0) as AudioEffectReverb).wet = 0.16 * under
 	var storm := smoothstep(1.9, 3.8, wind)
 	_loop(_weather["wind"], "wind", clampf(0.55 + 0.30 * (wind - 1.0), 0.0, 1.0) * (1.0 - 0.6 * storm), delta)
 	_loop(_weather["storm"], "storm", storm, delta)
@@ -213,7 +224,7 @@ func follow(focus: Vector3, yaw: float, zoom: float) -> void:
 	_ear.rotation_degrees = Vector3(0, yaw, 0)
 
 ## Without a place the sound belongs to the interface.
-func play(kind: String, at := Vector3.INF, softer := 0.0) -> void:
+func play(kind: String, at := Vector3.INF, softer := 0.0, pitch := 1.0) -> void:
 	if not _bank.has(kind):
 		if not _bank.is_empty():
 			push_error("no such sound: " + kind)
@@ -234,7 +245,7 @@ func play(kind: String, at := Vector3.INF, softer := 0.0) -> void:
 	else:
 		voice = _free_voice(_spots)
 		voice.position = at
-		voice.pitch_scale = randf_range(0.94, 1.06)
+		voice.pitch_scale = pitch * randf_range(0.94, 1.06)
 	voice.stream = takes[take]
 	voice.volume_db = LEVEL[kind] - softer
 	voice.play()
@@ -248,13 +259,15 @@ func _free_voice(voices: Array) -> Node:
 			oldest = voice
 	return oldest
 
-func _step(actor: Actor, _side: float) -> void:
+func _step(actor: Actor, side: float) -> void:
 	if actor is Creature:
 		play("step_claws", actor.position)
 		return
 	var ground := _effects.surface(actor.ground_position())
-	var softer := 0.0 if actor.running else 4.0
-	play("step_" + ground, actor.position, softer)
+	# No two steps are equally heavy, and the two boots are not quite the same.
+	var softer := randf_range(0.0, 2.5) + (0.0 if actor.running else 3.5)
+	var pitch := (1.05 if actor.running else 0.97) + 0.02 * side
+	play("step_" + ground, actor.position, softer, pitch)
 	if ground in ["salt", "clay"] and _sky.wetness() > 0.4:
 		play("step_wet", actor.position, softer)
 

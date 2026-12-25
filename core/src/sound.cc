@@ -56,6 +56,26 @@ double rise(double a, double b, double x)
     return t * t * (3.0 - 2.0 * t);
 }
 
+struct Mode {
+    double hz, q, gain;
+};
+
+// How hard a foot presses over time: the heel lands, the sole rolls, the toe pushes off.
+struct Foot {
+    double toe_at, toe, heel_fall, roll;
+    explicit Foot(Dice& dice)
+        : toe_at(dice.in(0.085, 0.125)), toe(dice.in(0.35, 0.75)), heel_fall(dice.in(0.018, 0.032)), roll(dice.in(0.06, 0.16))
+    {
+    }
+    double press(double t) const
+    {
+        const double heel = t < 0.003 ? t / 0.003 : std::exp(-(t - 0.003) / heel_fall);
+        const double push = std::exp(-std::pow((t - toe_at) / (t < toe_at ? 0.026 : 0.034), 2.0));
+        const double sole = t < toe_at ? roll * rise(0.0, 0.02, t) : 0.0;
+        return heel + sole + toe * push;
+    }
+};
+
 // A strip of samples on which a sound is put together.
 struct Take {
     std::vector<float> s;
@@ -103,6 +123,75 @@ struct Take {
             const double when = at + length * std::pow(dice.unit(), front);
             const double loud = std::pow(dice.unit(), 2.0);
             ring(when, lowest * std::pow(highest / lowest, dice.unit()), fall * dice.in(0.5, 1.5), gain * loud * (dice.unit() < 0.5 ? -1 : 1));
+        }
+    }
+
+    // Sizes of breaking grains: mostly small, now and then a big one.
+    double heavy(double most) { return std::min(std::pow(dice.unit() + 1e-6, -0.55), most); }
+
+    // One contact of a foot: a short push with some roughness, heard through whatever it shakes.
+    void knock(double at, double width, double gain, const std::vector<Mode>& modes)
+    {
+        std::vector<Filter> body(modes.size());
+        for (std::size_t i = 0; i < modes.size(); ++i) body[i].set(modes[i].hz, modes[i].q);
+        const double rough = dice.in(0.5, 0.9);
+        add(at, 0.34, [&](double t, double part) {
+            const double push = t < width ? 0.5 - 0.5 * std::cos(2.0 * kPi * t / width) : 0.0;
+            const double x = push * (1.0 + rough * dice.noise()) + 0.25 * rough * dice.noise() * std::exp(-t / (width * 1.5));
+            double sum = 0;
+            for (std::size_t i = 0; i < modes.size(); ++i) {
+                body[i].run(x);
+                // A narrow resonance passes less of a short push; bring all of them to a similar strength.
+                sum += modes[i].gain * body[i].band * std::sqrt(modes[i].q);
+            }
+            return 3.0 * gain * sum * rise(1.0, 0.8, part);
+        });
+    }
+
+    // Resonances of a boarded floor: many, uneven, the high ones die first.
+    std::vector<Mode> plank(double lowest, int count)
+    {
+        std::vector<Mode> out;
+        double hz = lowest * dice.in(0.93, 1.07);
+        for (int i = 0; i < count; ++i) {
+            const double fall = 0.015 * std::pow(hz / 150.0, -0.45);
+            out.push_back({ hz, kPi * hz * fall, dice.in(0.25, 1.0) * (dice.unit() < 0.5 ? -1.0 : 1.0) * (i == 0 ? 0.5 : 1.0) });
+            hz *= dice.in(1.16, 1.42);
+        }
+        return out;
+    }
+
+    // Material giving way under a foot: bursts of noise, as many as the foot presses, coloured by broad resonances.
+    void crumble(const Foot& foot, double density, double shortest, double longest, double gain, const std::vector<Mode>& colour)
+    {
+        std::vector<double> x(s.size(), 0.0);
+        for (std::size_t i = 0; i < x.size(); ++i) {
+            const double press = foot.press(static_cast<double>(i) * kStep);
+            if (dice.unit() >= density * press * kStep) continue;
+            const double size = heavy(7.0) * std::sqrt(press), fall = dice.in(shortest, longest) * kSoundRate;
+            for (std::size_t j = 0; j < static_cast<std::size_t>(fall * 6.0) + 2 && i + j < x.size(); ++j)
+                x[i + j] += size * dice.noise() * std::exp(-static_cast<double>(j) / fall);
+        }
+        for (const Mode& m : colour) {
+            Filter f;
+            f.set(m.hz, m.q);
+            for (std::size_t i = 0; i < x.size(); ++i) {
+                f.run(x[i]);
+                s[i] += static_cast<float>(gain * m.gain * f.band);
+            }
+        }
+    }
+
+    // Rounds off the loudest peaks and takes away the glassy top.
+    void soften(double hz)
+    {
+        float peak = 1e-6f;
+        for (const float v : s) peak = std::max(peak, std::abs(v));
+        Filter f;
+        f.set(hz, 0.6);
+        for (float& v : s) {
+            f.run(std::tanh(1.8 * v / peak));
+            v = static_cast<float>(f.low);
         }
     }
 
@@ -200,47 +289,54 @@ void rainfall(Take& t, double hiss, int drops, double lowest, double highest, do
 
 const Recipe kRecipes[] = {
     // ---- under the feet ----
-    { "step_salt", 6, false, 0.24, [](Take& t) {
-         t.ring(0, 110, 0.02, 0.22, 65);
-         t.grains(0.0, 0.07, 45, 1300, 5200, 0.0022, 0.8);
-         t.grains(0.07, 0.11, 38, 1700, 6500, 0.0018, 0.6, 0.8);
-         t.breath(0.0, 0.18, 0.30, 2600, 3600, 0.9, 0.02, 0.05);
+    { "step_salt", 10, false, 0.30, [](Take& t) {
+         const Foot foot(t.dice);
+         t.knock(0, 0.006, 0.28, { { t.dice.in(95, 125), 1.4, 0.8 }, { t.dice.in(210, 280), 1.8, 0.5 } });
+         // Crust breaks in lumps, powder squeaks underneath.
+         t.crumble(foot, 700, 0.0006, 0.0025, 0.8, { { t.dice.in(700, 950), 1.0, 0.7 }, { t.dice.in(1900, 2500), 0.9, 1.0 } });
+         t.crumble(foot, 3800, 0.0002, 0.0007, 0.35, { { t.dice.in(3200, 4200), 0.7, 1.0 } });
+         t.soften(6500);
      } },
-    { "step_clay", 6, false, 0.22, [](Take& t) {
-         t.ring(0, 130, 0.020, 0.30, 70);
-         t.breath(0, 0.14, 2.0, 620, 380, 0.7, 0.004, 0.028);
-         t.grains(0.02, 0.12, 26, 800, 3000, 0.002, 0.40);
+    { "step_clay", 10, false, 0.28, [](Take& t) {
+         const Foot foot(t.dice);
+         t.knock(0, 0.006, 0.45, { { t.dice.in(90, 115), 1.2, 0.6 }, { t.dice.in(210, 270), 1.3, 0.9 }, { t.dice.in(430, 560), 1.1, 0.9 } });
+         t.knock(foot.toe_at, 0.009, 0.16, { { t.dice.in(120, 160), 1.3, 1.0 }, { t.dice.in(300, 380), 1.2, 0.5 } });
+         t.crumble(foot, 1500, 0.0004, 0.0020, 0.95, { { t.dice.in(420, 600), 0.8, 1.0 }, { t.dice.in(1300, 1700), 0.8, 0.5 } });
+         t.soften(3800);
      } },
-    { "step_wood", 6, false, 0.32, [](Take& t) {
-         const double size = t.dice.in(0.9, 1.12);
-         t.ring(0, 168 * size, 0.032, 0.45);
-         t.ring(0, 292 * size, 0.026, 0.45);
-         t.ring(0.001, 515 * size, 0.014, 0.32);
-         t.breath(0, 0.05, 1.5, 1300, 900, 0.8, 0.001, 0.008);
-         t.ring(0.07, 200 * size, 0.022, 0.28);
+    { "step_wood", 10, false, 0.40, [](Take& t) {
+         const Foot foot(t.dice);
+         const auto plank = t.plank(125, 13);
+         t.knock(0, 0.0020, 1.0, plank);
+         // The toe lands on another spot of the same floor.
+         t.knock(foot.toe_at, 0.0034, 0.40, t.plank(135, 13));
+         t.crumble(foot, 900, 0.0002, 0.0010, 0.22, { { t.dice.in(1500, 2200), 0.7, 1.0 } });
+         t.soften(4500);
      } },
-    { "step_tile", 6, false, 0.24, [](Take& t) {
-         const double size = t.dice.in(0.92, 1.1);
-         t.ring(0, 140, 0.014, 0.22, 90);
-         t.ring(0, 930 * size, 0.008, 0.40);
-         t.ring(0.0005, 1840 * size, 0.005, 0.26);
-         t.breath(0, 0.05, 1.3, 2400, 1700, 0.8, 0.001, 0.008);
-         t.breath(0.06, 0.05, 0.5, 1900, 2500, 0.8, 0.012, 0.014);
+    { "step_tile", 10, false, 0.30, [](Take& t) {
+         const Foot foot(t.dice);
+         t.knock(0, 0.0011, 0.6, { { t.dice.in(130, 170), 1.3, 0.8 }, { t.dice.in(480, 640), 1.3, 0.7 }, { t.dice.in(1300, 1700), 1.3, 1.1 }, { t.dice.in(2700, 3400), 1.1, 1.2 } });
+         t.knock(foot.toe_at, 0.0014, 0.30, { { t.dice.in(260, 340), 1.4, 0.8 }, { t.dice.in(900, 1300), 1.2, 1.0 } });
+         // Grains of salt between the sole and the tile.
+         t.crumble(foot, 1300, 0.0002, 0.0008, 0.40, { { t.dice.in(2600, 3600), 0.8, 1.0 } });
+         t.soften(7000);
      } },
-    { "step_wet", 5, false, 0.36, [](Take& t) {
-         t.breath(0, 0.24, 0.8, 700, 2300, 0.8, 0.012, 0.06);
-         for (int i = 0; i < 6; ++i) {
-             const double hz = t.dice.in(700, 1500);
-             t.ring(t.dice.in(0.03, 0.22), hz, 0.010, t.dice.in(0.10, 0.32), hz * 1.7);
+    { "step_wet", 8, false, 0.40, [](Take& t) {
+         const Foot foot(t.dice);
+         t.crumble(foot, 2600, 0.0008, 0.0040, 0.7, { { t.dice.in(500, 750), 0.7, 0.8 }, { t.dice.in(1500, 2100), 0.6, 1.0 } });
+         // Drops falling back: many, short and mostly faint, so that none stands out as a note.
+         for (int i = 0; i < 40; ++i) {
+             const double hz = t.dice.in(900, 3800);
+             t.ring(0.02 + 0.28 * std::pow(t.dice.unit(), 1.5), hz, 1.6 / hz + 0.0008, 0.035 * t.heavy(3.5), hz * t.dice.in(1.05, 1.3));
          }
+         t.soften(5500);
      } },
-    { "step_claws", 5, false, 0.16, [](Take& t) {
-         for (int i = 0; i < 3; ++i) {
-             const double at = i * 0.032 + t.dice.in(0, 0.012);
-             t.ring(at, t.dice.in(1500, 2300), 0.0035, 0.6);
-             t.ring(at, t.dice.in(3000, 4300), 0.002, 0.4);
-         }
-         t.grains(0, 0.10, 16, 2200, 6000, 0.0015, 0.3);
+    { "step_claws", 8, false, 0.18, [](Take& t) {
+         Foot foot(t.dice);
+         for (int i = 0; i < 3; ++i)
+             t.knock(i * 0.030 + t.dice.in(0, 0.014), 0.0010, t.dice.in(0.4, 1.0), { { t.dice.in(900, 1300), 2.5, 0.6 }, { t.dice.in(1900, 2700), 3.0, 1.0 }, { t.dice.in(3600, 4800), 2.5, 0.5 } });
+         t.crumble(foot, 1300, 0.0002, 0.0010, 0.30, { { t.dice.in(2200, 3200), 0.8, 1.0 } });
+         t.soften(7000);
      } },
     // ---- fight ----
     { "shot", 4, false, 0.75, [](Take& t) {

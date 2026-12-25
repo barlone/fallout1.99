@@ -95,7 +95,7 @@ func _quit(code := 0) -> void:
 	if not OS.get_cmdline_user_args().is_empty():
 		print("SOUNDS ", " ".join(sounds.played.keys()))
 	sounds.silence()
-	await get_tree().create_timer(0.15, true, false, true).timeout
+	await get_tree().create_timer(0.35, true, false, true).timeout
 	get_tree().quit(code)
 
 func _notification(what: int) -> void:
@@ -313,6 +313,26 @@ func _listen(folder: String) -> void:
 		_quit()
 		return
 	fight.peaceful = true
+	if _argument("--part", "") == "steps":
+		# There and back on every kind of ground, first walking, then running.
+		for stop: Array in [["1_salt", Vector2(34, 30), Vector2(34, 37), "ясно"], ["2_clay", Vector2(25, 24), Vector2(25, 31), "ясно"],
+			["3_wood", Vector2(14.5, 37.6), Vector2(14.5, 44.6), "ясно"], ["4_tile", Vector2(31.5, 7.5), Vector2(31.5, 13), "ясно"], ["5_wet", Vector2(25, 24), Vector2(25, 31), "дождь"]]:
+			hero.follow(PackedVector2Array())
+			hero.position = Vector3(stop[1].x, 0, stop[1].y)
+			focus = hero.position
+			sky.hour = 12.0
+			sky.set_weather(stop[3], true)
+			await get_tree().create_timer(1.3).timeout
+			record.call("steps_" + stop[0], true)
+			for run: bool in [false, true]:
+				if walk_to(stop[1] if run else stop[2], run):
+					await hero.arrived
+				else:
+					push_error("no way in " + stop[0])
+			await get_tree().create_timer(0.4).timeout
+			record.call("steps_" + stop[0], false)
+		_quit()
+		return
 	await _check_volume()
 	for stop: Array in [
 		["clay", Vector2(25, 24), Vector2(25, 34), 12.0, "ясно"], ["salt", Vector2(34, 30), Vector2(34, 40), 12.0, "ясно"],
