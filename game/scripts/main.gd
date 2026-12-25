@@ -66,7 +66,7 @@ func _ready() -> void:
 	# Automatic checks keep a steady sky, so that their pictures and numbers can be compared.
 	sky.changing = OS.get_cmdline_user_args().is_empty()
 	# A check must not catch what the person at the computer is typing elsewhere.
-	for key: String in ["--bench", "--frames", "--tour", "--duel", "--story", "--loot", "--vest", "--figures", "--cost", "--listen"]:
+	for key: String in ["--bench", "--frames", "--tour", "--duel", "--story", "--loot", "--vest", "--figures", "--cost", "--listen", "--gait"]:
 		if OS.get_cmdline_user_args().has(key) and not OS.get_cmdline_user_args().has("--focus"):
 			DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_NO_FOCUS, true)
 			AudioServer.set_bus_mute(0, true)
@@ -80,6 +80,8 @@ func _ready() -> void:
 		_listen(_argument("--listen", ""))
 	elif _argument("--tour", ""):
 		_tour(_argument("--tour", ""))
+	elif _argument("--gait", ""):
+		_gait(_argument("--gait", ""))
 	elif _argument("--figures", ""):
 		_figures(_argument("--figures", ""))
 	elif _argument("--duel", ""):
@@ -291,6 +293,105 @@ func _tour(folder: String) -> void:
 		await _shot(folder.path_join(stop[0] + ".png"))
 	_quit()
 
+## Walk and run from the side, eight moments of one cycle, with the numbers that tell a good gait from a bad one.
+func _gait(folder: String) -> void:
+	fight.peaceful = true
+	help = false
+	following = false
+	sky.set_quality(1, get_viewport())
+	sky.hour = 10.0
+	var middle := Vector3(34, 0, 35.5)
+	focus = middle
+	hero.visible = false
+	var side := Camera3D.new()
+	side.projection = Camera3D.PROJECTION_ORTHOGONAL
+	side.size = 5.0
+	add_child(side)
+	side.position = middle + Vector3(-14, 2.6, 0)
+	side.look_at(middle + Vector3(0, 0.75, 0))
+	side.make_current()
+	var row: Array[Human] = []
+	for i in 8:
+		var figure := Walker.new(world.figure_material)
+		add_child(figure)
+		figure.set_process(false)
+		figure.position = middle + Vector3(0, 0, (i - 3.5) * 1.08)
+		row.append(figure)
+	for run in 2:
+		for i in 8:
+			row[i]._go = 1.0
+			row[i]._run = float(run)
+			row[i]._phase = i * TAU / 8.0
+			row[i].pose()
+		await get_tree().create_timer(0.6).timeout
+		await _shot(folder.path_join("gait_%s.png" % ["walk", "run"][run]))
+		var figure := row[0]
+		var gait: Dictionary = Human.RUNNING if run else Human.WALKING
+		var most := 0.0 # knee bend in degrees while the foot is loaded and at any time
+		var most_loaded := 0.0
+		var straightest := 180.0
+		var airborne := 0
+		var gap := 0.0
+		var gap_at := 0.0
+		var slide := 0.0
+		var deepest := 0.0
+		var before := {}
+		for k in 400:
+			figure._phase = k * TAU / 400.0
+			figure.pose()
+			var lowest := 1.0
+			for i in 2:
+				var thigh := figure._legs[i * 3]
+				var shin := figure._legs[i * 3 + 1]
+				var foot := figure._legs[i * 3 + 2]
+				var bent := rad_to_deg(thigh.basis.y.angle_to(shin.basis.y))
+				most = maxf(most, bent)
+				var short := (shin.transform * Vector3(0, -Human.SHIN, 0)).distance_to(foot.position)
+				var p := fposmod(k / 400.0 + i * 0.5, 1.0)
+				if short > gap:
+					gap = short
+					gap_at = p
+				var heel := foot.transform * Vector3(0, -Human.ANKLE, Human.HEEL)
+				var ball := foot.transform * Vector3(0, -Human.ANKLE, Human.BALL)
+				lowest = minf(lowest, minf(heel.y, ball.y))
+				if p > gait["duty"] * 0.35 and p < gait["duty"] * 0.65:
+					most_loaded = maxf(most_loaded, bent)
+					straightest = minf(straightest, bent)
+				# On the ground the ball of the foot travels back exactly as fast as the body goes forward.
+				var key := i
+				if p > gait["duty"] * 0.2 and p < gait["duty"] * 0.98:
+					if before.has(key):
+						slide = maxf(slide, absf(before[key] - ball.z - gait["stride"] / 400.0))
+					before[key] = ball.z
+				else:
+					before.erase(key)
+			deepest = minf(deepest, lowest)
+			airborne += int(lowest > 0.012)
+		print("GAIT %s: knee under load %.0f-%.0f deg, at most %.0f, both feet in the air %.0f%%, slide %.1f mm, leg too short by %.1f mm at %.2f, sole below ground %.1f mm" % [
+			["walk", "run"][run], straightest, most_loaded, most, airborne / 4.0, slide * 1000.0, gap * 1000.0, gap_at, -deepest * 1000.0])
+		if gap > 0.004 or slide > 0.002 or deepest < -0.012 or (airborne > 0) != (run == 1) or most_loaded > (50.0 if run else 25.0):
+			push_error("the gait is broken")
+	# The hero himself through the camera of the game, slowed down: from standing to a full stop.
+	for figure in row:
+		figure.queue_free()
+	hero.visible = true
+	camera.make_current()
+	following = true
+	zoom_goal = 6.0
+	for run: bool in [false, true]:
+		hero.position = Vector3(34, 0, 33)
+		focus = hero.position
+		await get_tree().create_timer(1.2).timeout
+		walk_to(Vector2(34, 37), run)
+		Engine.time_scale = 0.2
+		for i in 12:
+			await get_tree().create_timer(0.10 if run else 0.13).timeout
+			await _shot(folder.path_join("film_%s_%02d.png" % ["run" if run else "walk", i]))
+		Engine.time_scale = 1.0
+		while hero.is_walking():
+			await get_tree().process_frame
+	_quit()
+
 ## Records what the player would hear in different places, one file each.
 func _listen(folder: String) -> void:
 	var recorder := AudioEffectRecord.new()
@@ -457,15 +558,31 @@ func _figures(folder: String) -> void:
 func _check_mouse() -> void:
 	var goal := world.map.snap(hero.ground_position() + Vector2(3, 1))
 	_send_click(camera.unproject_position(Vector3(goal.x, 0, goal.y)))
-	await get_tree().create_timer(2.5).timeout
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var walked := not hero.running
+	await get_tree().create_timer(4.5).timeout
 	var miss := hero.ground_position().distance_to(goal)
 	print("MOUSE ", "ok" if miss < 0.05 else "FAILED, off by %.2f m" % miss)
+	# The second press of a double click turns the walk into a run.
+	goal = world.map.snap(hero.ground_position() - Vector2(6, 2))
+	await get_tree().create_timer(0.6).timeout
+	var at := camera.unproject_position(Vector3(goal.x, 0, goal.y))
+	_send_click(at)
+	await get_tree().create_timer(0.12).timeout
+	var first := hero.is_walking() and not hero.running
+	_send_click(at, true)
+	await get_tree().create_timer(0.7).timeout
+	print("CLICKS ", "ok" if walked and first and hero.is_walking() and hero.running else "FAILED: %s %s %s" % [walked, first, hero.running])
+	while hero.is_walking():
+		await get_tree().process_frame
 
-func _send_click(at: Vector2) -> void:
+func _send_click(at: Vector2, double := false) -> void:
 	for pressed: bool in [true, false]:
 		var click := InputEventMouseButton.new()
 		click.button_index = MOUSE_BUTTON_LEFT
 		click.pressed = pressed
+		click.double_click = double and pressed
 		click.position = get_viewport().get_screen_transform() * at
 		click.global_position = click.position
 		Input.parse_input_event(click)

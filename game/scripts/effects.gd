@@ -39,6 +39,8 @@ static func _soft_material(color: Color, flat: bool) -> StandardMaterial3D:
 	material.vertex_color_use_as_albedo = true
 	if not flat:
 		material.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+		# Specks that have not started yet have no size; without this they show as a black disc.
+		material.billboard_keep_scale = true
 	return material
 
 func setup(world: World, sky: Sky3, fight: Fight) -> void:
@@ -93,8 +95,8 @@ func _cloud(node: CPUParticles3D, size: float, amount: int, lifetime: float) -> 
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var grow := Curve.new()
 	grow.max_value = 3.0
-	grow.add_point(Vector2(0, 0.5))
-	grow.add_point(Vector2(1, 2.4))
+	grow.add_point(Vector2(0, 0.6))
+	grow.add_point(Vector2(1, 1.5))
 	node.scale_amount_curve = grow
 	var fade := Gradient.new()
 	fade.offsets = PackedFloat32Array([0.0, 0.15, 1.0])

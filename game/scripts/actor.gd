@@ -6,8 +6,9 @@ extends Node3D
 signal arrived
 signal stepped(actor: Actor, side: float)
 
-const WALK := 2.6
-const RUN := 5.0
+const WALK := 1.45 # metres per second, an unhurried step
+const RUN := 4.6
+const GAIN := 11.0 # how quickly speed is picked up and lost
 
 var running := false
 var alive := true
@@ -16,6 +17,7 @@ var body := Node3D.new()
 
 var _path: PackedVector2Array
 var _phase := 0.0
+var _speed := 0.0
 static var _spot_material: StandardMaterial3D
 
 func _init() -> void:
@@ -77,8 +79,10 @@ func halt() -> void:
 		_path.resize(1)
 
 func _process(delta: float) -> void:
-	var left := (RUN if running else WALK) * delta
 	var moving := is_walking()
+	# Nobody starts or stops at full speed.
+	_speed = minf(move_toward(_speed, RUN if running else WALK, GAIN * delta), sqrt(2.0 * GAIN * _rest_of_path(1.2)) + 0.35) if moving else 0.0
+	var left := _speed * delta
 	var before := position
 	while left > 0.0 and not _path.is_empty():
 		var to := _path[0] - ground_position()
@@ -98,6 +102,17 @@ func _process(delta: float) -> void:
 		_phase += position.distance_to(before) * pace()
 	if alive:
 		animate(moving, delta)
+
+## Length of the path ahead, not measured beyond `enough`.
+func _rest_of_path(enough: float) -> float:
+	var sum := 0.0
+	var from := ground_position()
+	for point in _path:
+		sum += from.distance_to(point)
+		if sum >= enough:
+			return enough
+		from = point
+	return sum
 
 ## Radians of the gait per metre, so that feet do not slide.
 func pace() -> float:

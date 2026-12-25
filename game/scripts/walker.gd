@@ -81,7 +81,7 @@ func animate(moving: bool, delta: float) -> void:
 			_tools[slot].transform = Tools.stowed(_ids[slot], slot).interpolate_with(_in_hands(_ids[slot]), smoothstep(0.0, 1.0, _drawn[slot]))
 	_guard = move_toward(_guard, 1.0 if armed and _tools[_active] == null else 0.0, delta * 4.5)
 	head.rotation.y = lerpf(head.rotation.y, 0.0 if moving or armed else sin(_time * 0.4) * 0.45, 0.05)
-	head.rotation.x = -0.18 * _run
+	head.rotation.x = -0.10 * _run
 	super(moving, delta)
 
 func _in_hands(id: String) -> Transform3D:
