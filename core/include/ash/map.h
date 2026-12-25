@@ -102,6 +102,12 @@ public:
     // 0..255 darkness of the ground close to walls and standing props, same size as the weights.
     std::vector<std::uint8_t> groundContact(int pixelsPerMetre, int& width, int& height) const;
 
+    // Light of the fixed lamps on the ground, RGB8 as sqrt(light / kLampScale), same size as the weights.
+    // Walls and props stop it, doors and windows let it through. Lamps under a roof and in the open
+    // are kept apart, because they burn at different hours.
+    static constexpr double kLampScale = 1.5;
+    std::vector<std::uint8_t> lampLight(int pixelsPerMetre, bool underRoof, int& width, int& height) const;
+
     std::string name;
     Point spawn;
     std::vector<Area> areas;

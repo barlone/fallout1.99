@@ -37,6 +37,7 @@ var _halos: Array[Sprite3D] = []
 func _init() -> void:
 	_now = (WEATHER[weather] as Dictionary).duplicate()
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	sun.shadow_enabled = true
 	sun.shadow_bias = 0.04
 	sun.shadow_normal_bias = 1.0
 	add_child(sun)
@@ -182,8 +183,10 @@ func apply(lamps: Array[OmniLight3D], center: Vector3, zoom: float, camera: Came
 	# Still water and puddles mirror the haze; the renderer has no sky to reflect.
 	RenderingServer.global_shader_parameter_set("sky_light", _mix_color(HAZE) * (_now["tint"] as Color))
 	var dark := maxf(1.0 - smoothstep(0.45, 0.95, bright), (1.0 - float(_now["sun"])) * 0.6)
+	var level := Vector2(lerpf(0.1, 1.5, dark), 1.9) # in the open, under roofs
 	for lamp in lamps:
-		lamp.light_energy = float(lamp.get_meta("energy")) * (1.9 if lamp.get_meta("indoor") else lerpf(0.1, 1.5, dark))
+		lamp.light_energy = float(lamp.get_meta("energy")) * (level.y if lamp.get_meta("indoor") else level.x)
+	RenderingServer.global_shader_parameter_set("lamp_level", level)
 	for halo in _halos:
 		halo.modulate.a = dark * 0.8
 		halo.visible = dark > 0.05
@@ -202,16 +205,14 @@ func apply(lamps: Array[OmniLight3D], center: Vector3, zoom: float, camera: Came
 		material.set_shader_parameter("tint", Color(tint, 1.0))
 		material.set_shader_parameter("shift", Vector2(center.dot(camera.basis.x), center.dot(camera.basis.z)) / zoom)
 
-func set_quality(level: int, viewport: Viewport, lamps: Array[OmniLight3D]) -> void:
+## 0 low, 1 medium, 2 high, 3 everything the renderer can do.
+func set_quality(level: int, viewport: Viewport) -> void:
 	quality = level
-	sun.shadow_enabled = true
 	dust.emitting = level >= 1
 	dust.visible = level >= 1
-	rain.amount = [350, 700, 1400][level]
-	environment.ssao_enabled = level >= 2
+	rain.amount = [350, 700, 1000, 1400][level]
+	environment.ssao_enabled = level >= 3
 	environment.glow_enabled = level >= 2
-	viewport.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X][level]
-	viewport.scaling_3d_scale = [0.75, 0.8, 1.0][level]
-	for lamp in lamps:
-		lamp.shadow_enabled = level >= 2
-	RenderingServer.directional_shadow_atlas_set_size([1024, 2048, 4096][level], true)
+	viewport.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_2X, Viewport.MSAA_4X][level]
+	viewport.scaling_3d_scale = [0.75, 0.9, 1.0, 1.0][level]
+	RenderingServer.directional_shadow_atlas_set_size([1024, 2048, 2048, 4096][level], true)

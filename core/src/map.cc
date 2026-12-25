@@ -369,6 +369,84 @@ std::vector<std::uint8_t> Map::groundContact(int ppm, int& width, int& height) c
     return out;
 }
 
+std::vector<std::uint8_t> Map::lampLight(int ppm, bool underRoof, int& width, int& height) const
+{
+    width = (cols_ + 1) * ppm;
+    height = static_cast<int>(std::ceil((rows_ + 1) * kRowStep)) * ppm;
+    std::vector<float> sum(static_cast<std::size_t>(width) * height * 3, 0.f);
+    struct Block { // a wall box in its own axes
+        Point a, u;
+        double length, half, y0, y1;
+    };
+    struct Post {
+        Point at;
+        double r, top;
+    };
+    const auto boxes = wallBoxes();
+    // Share of the way from s to t that lies inside [lo, hi] on one axis.
+    auto clip = [](double s, double t, double lo, double hi, double& in, double& out) {
+        const double d = t - s;
+        if (std::abs(d) < 1e-9) return s > lo && s < hi;
+        const double p = (lo - s) / d, q = (hi - s) / d;
+        in = std::max(in, std::min(p, q));
+        out = std::min(out, std::max(p, q));
+        return in < out;
+    };
+    for (const Light& lamp : lights) {
+        const bool roofed = std::any_of(roofs.begin(), roofs.end(), [&](const Roof& r) { return lamp.at.x >= r.x && lamp.at.x < r.x + r.w && lamp.at.z >= r.z && lamp.at.z < r.z + r.h; });
+        if (roofed != underRoof) continue;
+        // Chosen by eye, so that lit ground matches the walls that the renderer lights itself.
+        const double tint[3] = { std::pow(lamp.r, 1.5), std::pow(lamp.g, 1.5), std::pow(lamp.b, 1.5) };
+        std::vector<Block> blocks;
+        for (const WallBox& b : boxes) {
+            if (distanceToSegment(lamp.at, b.a, b.b) > lamp.range) continue;
+            const double length = std::hypot(b.b.x - b.a.x, b.b.z - b.a.z);
+            if (length < 1e-6) continue;
+            blocks.push_back({ b.a, { (b.b.x - b.a.x) / length, (b.b.z - b.a.z) / length }, length, walls[b.wall].thickness / 2, b.y0, b.y1 });
+        }
+        std::vector<Post> posts;
+        for (const Prop& p : props) {
+            const double far = std::hypot(p.at.x - lamp.at.x, p.at.z - lamp.at.z);
+            if (p.radius > 0 && far > 0.8 && far < lamp.range) posts.push_back({ p.at, p.radius * 0.7, 0.8 * p.scale });
+        }
+        auto lit = [&](double lx, double lz, Point p) {
+            for (const Block& b : blocks) {
+                const double su = (lx - b.a.x) * b.u.x + (lz - b.a.z) * b.u.z, sv = (lz - b.a.z) * b.u.x - (lx - b.a.x) * b.u.z;
+                const double tu = (p.x - b.a.x) * b.u.x + (p.z - b.a.z) * b.u.z, tv = (p.z - b.a.z) * b.u.x - (p.x - b.a.x) * b.u.z;
+                double in = 0, out = 1;
+                if (clip(su, tu, 0, b.length, in, out) && clip(sv, tv, -b.half, b.half, in, out) && clip(lamp.y, 0.01, b.y0, b.y1, in, out)) return false;
+            }
+            for (const Post& post : posts) {
+                // Where the ray comes below the top of the prop, it must pass outside of it.
+                const double t = 1 - post.top / lamp.y;
+                const Point low { lx + (p.x - lx) * t, lz + (p.z - lz) * t };
+                if (distanceToSegment(post.at, low, p) < post.r) return false;
+            }
+            return true;
+        };
+        const int left = std::max(0, static_cast<int>((lamp.at.x - lamp.range + 0.5) * ppm)), right = std::min(width - 1, static_cast<int>((lamp.at.x + lamp.range + 0.5) * ppm));
+        const int top = std::max(0, static_cast<int>((lamp.at.z - lamp.range + 0.5) * ppm)), bottom = std::min(height - 1, static_cast<int>((lamp.at.z + lamp.range + 0.5) * ppm));
+        // Five points of the lamp give shadows a soft edge.
+        constexpr double spread[5][2] = { { 0, 0 }, { 0.14, 0.05 }, { -0.05, 0.14 }, { -0.14, -0.05 }, { 0.05, -0.14 } };
+        for (int y = top; y <= bottom; ++y)
+            for (int x = left; x <= right; ++x) {
+                const Point p { (x + 0.5) / ppm - 0.5, (y + 0.5) / ppm - 0.5 };
+                const double d = std::sqrt((p.x - lamp.at.x) * (p.x - lamp.at.x) + (p.z - lamp.at.z) * (p.z - lamp.at.z) + lamp.y * lamp.y);
+                if (d >= lamp.range) continue;
+                // The falloff the renderer uses for its own lamps, times the angle to level ground.
+                const double q = std::pow(d / lamp.range, 4), fall = (1 - q) * (1 - q) / d * (lamp.y / d);
+                int seen = 0;
+                for (const auto& s : spread) seen += lit(lamp.at.x + s[0], lamp.at.z + s[1], p);
+                const double v = lamp.energy * fall * seen / 5;
+                float* out = &sum[(static_cast<std::size_t>(y) * width + x) * 3];
+                for (int k = 0; k < 3; ++k) out[k] += static_cast<float>(v * tint[k]);
+            }
+    }
+    std::vector<std::uint8_t> out(sum.size());
+    std::transform(sum.begin(), sum.end(), out.begin(), [](float v) { return static_cast<std::uint8_t>(std::lround(255 * std::sqrt(std::min(1.0, v / kLampScale)))); });
+    return out;
+}
+
 std::vector<std::uint8_t> crackRelief(int size, int cells, std::uint32_t seed)
 {
     const auto flat = crackTexture(size, cells, seed);

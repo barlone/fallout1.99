@@ -92,6 +92,25 @@ int main(int argc, char** argv)
     CHECK(!m.parse("spawn 2 2\n").empty());
     CHECK(!m.parse("size 20 20\n").empty());
 
+    // Lamp light: strongest below the lamp, stopped by a wall, let out through a door.
+    {
+        int w = 0, h = 0;
+        auto at = [&](const std::vector<std::uint8_t>& px, double x, double z) { return (int)px[(static_cast<std::size_t>((z + 0.5) * 4) * w + static_cast<std::size_t>((x + 0.5) * 4)) * 3]; };
+        const std::string lamp = base + "light 9 9 2.3 7 2 1 1 1\n";
+        CHECK(m.parse(lamp).empty());
+        CHECK(m.lampLight(4, true, w, h).size() == static_cast<std::size_t>(w) * h * 3);
+        auto px = m.lampLight(4, false, w, h); // no roof, so the lamp counts as standing in the open
+        CHECK(at(px, 9, 9) > 150);
+        CHECK(at(px, 9, 9) > at(px, 11, 9));
+        CHECK(at(px, 9, 13.5) == 0);
+        CHECK(at(m.lampLight(4, true, w, h), 9, 9) == 0);
+        CHECK(m.parse(lamp + "door 9 12 1.6\nroof adobe 6 6 6 6 2.85\n").empty());
+        px = m.lampLight(4, true, w, h);
+        CHECK(at(px, 9, 13.5) > 10);
+        CHECK(at(px, 13.5, 9) == 0);
+        CHECK(at(m.lampLight(4, false, w, h), 9, 9) == 0);
+    }
+
     // Every shipped map parses and every roofed building can be entered.
     for (int i = 1; i < argc; ++i) {
         std::ifstream f(argv[i], std::ios::binary);

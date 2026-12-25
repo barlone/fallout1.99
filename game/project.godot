@@ -23,6 +23,10 @@ cloudiness={
 "type": "float",
 "value": 0.0
 }
+lamp_level={
+"type": "vec2",
+"value": Vector2(1, 1)
+}
 sky_light={
 "type": "color",
 "value": Color(0.8, 0.8, 0.8, 1)

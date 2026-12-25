@@ -6,7 +6,8 @@ const GROUND := preload("res://shaders/ground.gdshader")
 const STRUCTURE := preload("res://shaders/structure.gdshader")
 const TALL := preload("res://shaders/tall_prop.gdshader")
 const TALL_PROPS := ["awning", "windmill", "rib", "keel"]
-const GROUND_PIECE := 16.0
+const GROUND_PIECE := 8.0
+const GROUND_LAYER := 2 # lamps skip this layer, their light on it is baked
 const WALL_COLORS := {
 	"adobe": Color(0.79, 0.70, 0.62, 1.0),
 	"copper": Color(0.47, 0.61, 0.58, 0.6),
@@ -19,6 +20,7 @@ var prop_material := StandardMaterial3D.new()
 var figure_material := ShaderMaterial.new() # people and creatures
 var lamps: Array[OmniLight3D] = []
 var grain: ImageTexture
+var ground: Array[Node3D] = []
 
 var _structure: ShaderMaterial
 var _tall := ShaderMaterial.new()
@@ -69,30 +71,77 @@ func _grain() -> ImageTexture:
 
 func _build_ground() -> void:
 	var weights := map.ground_weights(8)
-	var image := Image.create_from_data(weights["width"], weights["height"], false, Image.FORMAT_RGBA8, weights["pixels"])
+	var wide: int = weights["width"]
+	var high: int = weights["height"]
+	var image := Image.create_from_data(wide, high, false, Image.FORMAT_RGBA8, weights["pixels"])
+	var small := map.ground_weights(1) # tells quickly what a piece of ground holds
 	image.generate_mipmaps()
-	var material := ShaderMaterial.new()
-	material.shader = GROUND
-	material.set_shader_parameter("weights", ImageTexture.create_from_image(image))
-	var contact := Image.create_from_data(weights["width"], weights["height"], false, Image.FORMAT_L8, map.ground_contact(8))
-	material.set_shader_parameter("contact", ImageTexture.create_from_image(contact))
-	material.set_shader_parameter("map_size", Vector2(weights["width"], weights["height"]) / 8.0)
-	material.set_shader_parameter("grain", grain)
 	var cracks := Image.create_from_data(1024, 1024, false, Image.FORMAT_RGB8, AshMap.crack_relief(1024, 18, 2026))
 	cracks.generate_mipmaps()
-	material.set_shader_parameter("cracks", ImageTexture.create_from_image(cracks))
-	# The renderer lights each object with at most 8 lamps, so the ground is laid in pieces.
+	# Lamp light and contact shadows travel in one texture.
+	var light := Image.create_from_data(wide, high, false, Image.FORMAT_RGB8, map.lamp_light(8, false))
+	light.convert(Image.FORMAT_RGBA8)
+	var pixels := light.get_data()
+	var contact := map.ground_contact(8)
+	for i in contact.size():
+		pixels[i * 4 + 3] = contact[i]
+	light = Image.create_from_data(wide, high, false, Image.FORMAT_RGBA8, pixels)
+	var inside := Image.create_from_data(wide, high, false, Image.FORMAT_RGB8, map.lamp_light(8, true))
+	var values := {
+		"weights": ImageTexture.create_from_image(image),
+		"lamps_outside": ImageTexture.create_from_image(light),
+		"lamps_inside": ImageTexture.create_from_image(inside),
+		"map_size": Vector2(wide, high) / 8.0,
+		"grain": grain,
+		"cracks": ImageTexture.create_from_image(cracks),
+	}
+	var materials := {} # by the list of defines
 	var plane := PlaneMesh.new()
 	plane.size = Vector2.ONE * GROUND_PIECE
-	var pieces := Vector2i(((size + Vector2.ONE * 60.0) / GROUND_PIECE).ceil())
-	for z in range(-4, pieces.y):
-		for x in range(-4, pieces.x):
+	plane.subdivide_width = int(GROUND_PIECE) - 1
+	plane.subdivide_depth = int(GROUND_PIECE) - 1
+	var margin := int(ceilf(48.0 / GROUND_PIECE))
+	var pieces := Vector2i((size / GROUND_PIECE).ceil())
+	for z in range(-margin, pieces.y + margin):
+		for x in range(-margin, pieces.x + margin):
+			var defines := _ground_defines(small, Rect2(Vector2(x, z) * GROUND_PIECE, Vector2.ONE * GROUND_PIECE))
+			if not materials.has(defines):
+				var shader := Shader.new()
+				shader.code = GROUND.code.replace("shader_type spatial;", "shader_type spatial;" + defines)
+				var material := ShaderMaterial.new()
+				material.shader = shader
+				for key: String in values:
+					material.set_shader_parameter(key, values[key])
+				materials[defines] = material
 			var node := MeshInstance3D.new()
 			node.mesh = plane
-			node.material_override = material
+			node.material_override = materials[defines]
 			node.position = Vector3(x + 0.5, 0, z + 0.5) * GROUND_PIECE
 			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			node.layers = GROUND_LAYER
+			node.sorting_offset = -100.0 # drawn last: nothing is spent on ground hidden by houses
 			add_child(node)
+			ground.append(node)
+
+func _ground_defines(small: Dictionary, piece: Rect2) -> String:
+	if not piece.intersects(Rect2(Vector2.ZERO, size).grow(1.0)):
+		return ""
+	var found := [false, false, false, false]
+	var wide: int = small["width"]
+	var pixels: PackedByteArray = small["pixels"]
+	# Edges wander by up to 0.8 m, and one sample per metre may miss a narrow strip.
+	for y in range(maxi(int(piece.position.y) - 2, 0), mini(int(piece.end.y) + 3, small["height"])):
+		for x in range(maxi(int(piece.position.x) - 2, 0), mini(int(piece.end.x) + 3, wide)):
+			for k in 4:
+				found[k] = found[k] or pixels[(y * wide + x) * 4 + k] > 0
+	var out := "\n#define ON_MAP"
+	if found[0]:
+		out += "\n#define HAS_CLAY"
+	if found[1] or found[2]:
+		out += "\n#define HAS_FLOOR"
+	if found[3]:
+		out += "\n#define HAS_BRINE"
+	return out
 
 ## The visible mesh can be cut open; a plain twin keeps the shadow whole.
 func _add_structure(mesh: ArrayMesh, material: ShaderMaterial) -> void:
@@ -216,6 +265,7 @@ func _build_lights() -> void:
 		lamp.set_meta("energy", light["energy"])
 		var spot := Vector2(lamp.position.x, lamp.position.z)
 		lamp.set_meta("indoor", map.roofs().any(func(roof: Dictionary) -> bool: return (roof["rect"] as Rect2).has_point(spot)))
+		lamp.light_cull_mask = 1
 		add_child(lamp)
 		lamps.append(lamp)
 

@@ -2,7 +2,7 @@ extends Node3D
 ## Viewer: camera, mouse, keyboard, on-screen help and the benchmark mode.
 
 const PITCH := 38.0
-const QUALITY := ["низкое", "среднее", "высокое"]
+const QUALITY := ["низкое", "среднее", "высокое", "предельное"]
 
 var world := World.new()
 var sky := Sky3.new()
@@ -54,18 +54,20 @@ func _ready() -> void:
 	add_child(camera)
 	_build_marker()
 	_build_label()
-	# Integrated graphics start on the low setting; keys 1-3 change it at any time.
+	# Medium holds 60 frames on the baseline machine with integrated graphics; F2-F5 change it.
 	var discrete := RenderingServer.get_video_adapter_type() == RenderingDevice.DEVICE_TYPE_DISCRETE_GPU
-	sky.set_quality(1 if discrete else 0, get_viewport(), world.lamps)
+	sky.set_quality(2 if discrete else 1, get_viewport())
 	_update_camera(1.0)
 	# Automatic checks keep a steady sky, so that their pictures and numbers can be compared.
 	sky.changing = OS.get_cmdline_user_args().is_empty()
 	# A check must not catch what the person at the computer is typing elsewhere.
-	for key: String in ["--bench", "--frames", "--tour", "--duel", "--story", "--loot", "--vest", "--figures"]:
+	for key: String in ["--bench", "--frames", "--tour", "--duel", "--story", "--loot", "--vest", "--figures", "--cost"]:
 		if OS.get_cmdline_user_args().has(key) and not OS.get_cmdline_user_args().has("--focus"):
 			DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_NO_FOCUS, true)
 	if OS.get_cmdline_user_args().has("--bench"):
 		_bench()
+	elif OS.get_cmdline_user_args().has("--cost"):
+		_cost()
 	elif OS.get_cmdline_user_args().has("--frames"):
 		_frames()
 	elif _argument("--tour", ""):
@@ -164,7 +166,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_R:
 				if fight.over:
 					get_tree().reload_current_scene()
-			KEY_F2, KEY_F3, KEY_F4: sky.set_quality(event.physical_keycode - KEY_F2, get_viewport(), world.lamps)
+			KEY_F2, KEY_F3, KEY_F4, KEY_F5: sky.set_quality(event.physical_keycode - KEY_F2, get_viewport())
 			KEY_F1: help = not help
 			KEY_F11:
 				var full := get_window().mode == Window.MODE_FULLSCREEN
@@ -231,7 +233,7 @@ func _update_camera(delta: float) -> void:
 func _update_label() -> void:
 	var text := "%s   %02d:%02d, %s   соль: %d   здоровье: %d   %d FPS   качество: %s" % [world.map.info()["name"], int(sky.hour), int(fmod(sky.hour, 1.0) * 60.0), sky.weather, fight.game.story_var("salt"), fight.game.units()[0]["health"], Engine.get_frames_per_second(), QUALITY[sky.quality]]
 	if help and not people.talking():
-		text += "\n\nЛКМ: идти, двойной щелчок: бежать\nКолесо: масштаб   Q / E: поворот\nWASD или правая кнопка: сдвиг   Пробел: к герою\nT: время суток   Y: погода   F2 / F3 / F4: качество\nF11: во весь экран   F1: скрыть подсказку\nЩелчок по жителю: разговор, по ящику или телу: обыск\nI: сумка   J: дела\nВ бою: щелчок по врагу: атака, по земле: шаг   H: лечиться"
+		text += "\n\nЛКМ: идти, двойной щелчок: бежать\nКолесо: масштаб   Q / E: поворот\nWASD или правая кнопка: сдвиг   Пробел: к герою\nT: время суток   Y: погода   F2–F5: качество\nF11: во весь экран   F1: скрыть подсказку\nЩелчок по жителю: разговор, по ящику или телу: обыск\nI: сумка   J: дела\nВ бою: щелчок по врагу: атака, по земле: шаг   H: лечиться"
 	label.text = text
 
 func _shot(path: String) -> void:
@@ -250,7 +252,7 @@ func _tour(folder: String) -> void:
 	]
 	fight.peaceful = true
 	print("QUALITY at start: ", QUALITY[sky.quality])
-	sky.set_quality(1, get_viewport(), world.lamps)
+	sky.set_quality(1, get_viewport())
 	await get_tree().create_timer(0.5).timeout
 	await _check_mouse()
 	for stop: Array in stops:
@@ -275,7 +277,7 @@ func _figures(folder: String) -> void:
 	fight.peaceful = true
 	following = false
 	help = false
-	sky.set_quality(1, get_viewport(), world.lamps)
+	sky.set_quality(1, get_viewport())
 	var middle := Vector3(38, 0, 35.5)
 	var across := Vector3(1, 0, 0).rotated(Vector3.UP, deg_to_rad(yaw))
 	var row: Array[Actor] = []
@@ -379,7 +381,7 @@ func _loot(folder: String) -> void:
 	var game := fight.game
 	fight.peaceful = true
 	sky.hour = 15.0
-	sky.set_quality(1, get_viewport(), world.lamps)
+	sky.set_quality(1, get_viewport())
 	await get_tree().create_timer(0.5).timeout
 	# A crate in the workshop: one thing by click, the rest with Enter.
 	var darts := game.count("darts")
@@ -437,7 +439,7 @@ func _loot(folder: String) -> void:
 func _vest(folder: String) -> void:
 	var game := fight.game
 	sky.hour = 15.0
-	sky.set_quality(0, get_viewport(), world.lamps)
+	sky.set_quality(0, get_viewport())
 	await get_tree().create_timer(0.5).timeout
 	Engine.time_scale = 4.0
 	for box: int in [3, 1, 0]:
@@ -508,7 +510,7 @@ func _open_container(index: int) -> bool:
 func _story(folder: String) -> void:
 	fight.peaceful = true
 	sky.hour = 16.5
-	sky.set_quality(1, get_viewport(), world.lamps)
+	sky.set_quality(1, get_viewport())
 	await get_tree().create_timer(0.5).timeout
 	var game := fight.game
 	# Person, replies to pick in turn, picture name (taken at the first line).
@@ -597,7 +599,7 @@ static var _duels := 0
 func _duel(folder: String) -> void:
 	_duels += 1
 	sky.hour = 17.0
-	sky.set_quality(1, get_viewport(), world.lamps)
+	sky.set_quality(1, get_viewport())
 	await get_tree().create_timer(0.5).timeout
 	Engine.time_scale = 4.0
 	if _duels == 1:
@@ -733,10 +735,69 @@ func _play(folder: String, number: int) -> void:
 			shots += 1
 	print("DUEL with unit %d: hero health %d, orders %s, still fighting %s" % [number, fight.game.units()[0]["health"], clicks, fight.game.in_combat()])
 
+## What the frame time is spent on: switches one thing off at a time and shows what that saves.
+func _cost() -> void:
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	var view := get_viewport()
+	RenderingServer.viewport_set_measure_render_time(view.get_viewport_rid(), true)
+	fight.peaceful = true
+	sky.hour = 19.0
+	zoom_goal = 18.0
+	var all := world.find_children("*", "GeometryInstance3D", true, false)
+	var of := func(shaders: Array) -> Array:
+		return all.filter(func(node: GeometryInstance3D) -> bool:
+			var material := node.material_override as ShaderMaterial
+			return material != null and shaders.has(material.shader))
+	var props := all.filter(func(node: GeometryInstance3D) -> bool: return not node.material_override is ShaderMaterial and node.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY)
+	var show := func(nodes: Array, on: bool) -> void:
+		for node: Node3D in nodes:
+			node.visible = on
+	var env := sky.environment
+	var switches := {
+		"ничего": func(_on: bool) -> void: pass,
+		"тень солнца": func(on: bool) -> void: sky.sun.shadow_enabled = on,
+		"фонари": func(on: bool) -> void: show.call(world.lamps, on),
+		"сглаживание": func(on: bool) -> void: view.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_2X, Viewport.MSAA_4X][sky.quality] if on else Viewport.MSAA_DISABLED,
+		"SSAO": func(on: bool) -> void: env.ssao_enabled = on and sky.quality >= 3,
+		"свечение": func(on: bool) -> void: env.glow_enabled = on and sky.quality >= 2,
+		"земля": func(on: bool) -> void: show.call(world.ground, on),
+		"стены и крыши": func(on: bool) -> void: show.call(of.call([World.STRUCTURE]), on),
+		"предметы": func(on: bool) -> void: show.call(props + of.call([World.TALL]), on),
+		"фигуры": func(on: bool) -> void: show.call(fight.actors + people.residents, on),
+		"половина разрешения": func(on: bool) -> void: view.scaling_3d_scale = view.scaling_3d_scale * (2.0 if on else 0.5),
+	}
+	await get_tree().create_timer(1.5).timeout
+	for level: int in [1, 2]:
+		sky.set_quality(level, view)
+		await get_tree().create_timer(0.7).timeout
+		var base := 0.0
+		for title: String in switches:
+			switches[title].call(false)
+			await get_tree().create_timer(0.25).timeout
+			var frames := 0
+			var gpu := 0.0
+			var cpu := 0.0
+			var script := 0.0
+			var begin := Time.get_ticks_usec()
+			while Time.get_ticks_usec() - begin < 1_700_000:
+				await get_tree().process_frame
+				frames += 1
+				gpu += RenderingServer.viewport_get_measured_render_time_gpu(view.get_viewport_rid())
+				cpu += RenderingServer.viewport_get_measured_render_time_cpu(view.get_viewport_rid())
+				script += Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
+			var ms := (Time.get_ticks_usec() - begin) / 1000.0 / frames
+			switches[title].call(true)
+			if title == "ничего":
+				base = ms
+				print("COST %s: кадр %.1f мс, видеокарта %.1f, отрисовка на процессоре %.1f, скрипты %.1f" % [QUALITY[level], ms, gpu / frames, cpu / frames, script / frames])
+			else:
+				print("COST %s, без «%s»: %.1f мс, экономия %+.1f" % [QUALITY[level], title, ms, base - ms])
+	get_tree().quit()
+
 ## Frame pacing: how evenly frames arrive with and without vertical sync.
 func _frames() -> void:
-	for level in 2:
-		sky.set_quality(level, get_viewport(), world.lamps)
+	for level in 3:
+		sky.set_quality(level, get_viewport())
 		for synced: bool in [true] if OS.get_cmdline_user_args().has("--synced") else [false, true]:
 			DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if synced else DisplayServer.VSYNC_DISABLED)
 			await get_tree().create_timer(1.5).timeout
@@ -762,18 +823,18 @@ func _bench() -> void:
 	Engine.max_fps = 0
 	print("BENCH ", RenderingServer.get_video_adapter_name(), " | ", RenderingServer.get_current_rendering_method(), " | ", get_window().size)
 	var part := _argument("--part", "")
-	for level in (3 if part in ["", "views"] else 0):
+	for level in (4 if part in ["", "views"] else 0):
 		for view: Array in [["обычный", 18.0], ["дальний", 48.0]]:
-			sky.set_quality(level, get_viewport(), world.lamps)
+			sky.set_quality(level, get_viewport())
 			sky.hour = 19.0
 			zoom_goal = view[1]
 			await get_tree().create_timer(1.0).timeout
 			await _measure(view[0])
 			if view[1] < 20.0 and _argument("--shots", ""):
 				await _shot(_argument("--shots", "").path_join("quality_%d.png" % (level + 1)))
-	for pair: Array in [] if part not in ["", "weather"] else [["соляная буря", 0], ["соляная буря", 1], ["дождь", 0], ["дождь", 1]]:
+	for pair: Array in [] if part not in ["", "weather"] else [["соляная буря", 0], ["соляная буря", 1], ["дождь", 0], ["дождь", 1], ["дождь", 2]]:
 		var kind: String = pair[0]
-		sky.set_quality(pair[1], get_viewport(), world.lamps)
+		sky.set_quality(pair[1], get_viewport())
 		sky.set_weather(kind, true)
 		zoom_goal = 18.0
 		await get_tree().create_timer(1.0).timeout
@@ -785,8 +846,8 @@ func _bench() -> void:
 		get_tree().quit()
 		return
 	await _approach(1)
-	for level in 2:
-		sky.set_quality(level, get_viewport(), world.lamps)
+	for level in 3:
+		sky.set_quality(level, get_viewport())
 		await get_tree().create_timer(1.5).timeout
 		await _measure("бой")
 	get_tree().quit()

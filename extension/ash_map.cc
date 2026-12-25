@@ -31,6 +31,7 @@ protected:
         ClassDB::bind_method(D_METHOD("roofs"), &AshMap::roofs);
         ClassDB::bind_method(D_METHOD("props"), &AshMap::props);
         ClassDB::bind_method(D_METHOD("lights"), &AshMap::lights);
+        ClassDB::bind_method(D_METHOD("lamp_light", "pixels_per_metre", "under_roof"), &AshMap::lamp_light);
         ClassDB::bind_method(D_METHOD("ground_contact", "pixels_per_metre"), &AshMap::ground_contact);
         ClassDB::bind_method(D_METHOD("ground_weights", "pixels_per_metre"), &AshMap::ground_weights);
         ClassDB::bind_static_method("AshMap", D_METHOD("crack_relief", "size", "cells", "seed"), &AshMap::crack_relief);
@@ -131,6 +132,16 @@ public:
     {
         int width = 0, height = 0;
         const auto pixels = map_.groundContact(CLAMP(pixels_per_metre, 1, 16), width, height);
+        PackedByteArray bytes;
+        bytes.resize(static_cast<int64_t>(pixels.size()));
+        memcpy(bytes.ptrw(), pixels.data(), pixels.size());
+        return bytes;
+    }
+
+    PackedByteArray lamp_light(int pixels_per_metre, bool under_roof) const
+    {
+        int width = 0, height = 0;
+        const auto pixels = map_.lampLight(CLAMP(pixels_per_metre, 1, 16), under_roof, width, height);
         PackedByteArray bytes;
         bytes.resize(static_cast<int64_t>(pixels.size()));
         memcpy(bytes.ptrw(), pixels.data(), pixels.size());
