@@ -331,6 +331,7 @@ func _gait(folder: String) -> void:
 		var most_loaded := 0.0
 		var straightest := 180.0
 		var airborne := 0
+		var elbow := Vector2(180.0, 0.0) # least and most bent
 		var gap := 0.0
 		var gap_at := 0.0
 		var slide := 0.0
@@ -346,6 +347,8 @@ func _gait(folder: String) -> void:
 				var foot := figure._legs[i * 3 + 2]
 				var bent := rad_to_deg(thigh.basis.y.angle_to(shin.basis.y))
 				most = maxf(most, bent)
+				var arm := rad_to_deg(figure._arms[i * 2].basis.y.angle_to(figure._arms[i * 2 + 1].basis.y))
+				elbow = Vector2(minf(elbow.x, arm), maxf(elbow.y, arm))
 				var short := (shin.transform * Vector3(0, -Human.SHIN, 0)).distance_to(foot.position)
 				var p := fposmod(k / 400.0 + i * 0.5, 1.0)
 				if short > gap:
@@ -367,8 +370,8 @@ func _gait(folder: String) -> void:
 					before.erase(key)
 			deepest = minf(deepest, lowest)
 			airborne += int(lowest > 0.012)
-		print("GAIT %s: knee under load %.0f-%.0f deg, at most %.0f, both feet in the air %.0f%%, slide %.1f mm, leg too short by %.1f mm at %.2f, sole below ground %.1f mm" % [
-			["walk", "run"][run], straightest, most_loaded, most, airborne / 4.0, slide * 1000.0, gap * 1000.0, gap_at, -deepest * 1000.0])
+		print("GAIT %s: knee under load %.0f-%.0f deg, at most %.0f, elbow %.0f-%.0f, both feet in the air %.0f%%, slide %.1f mm, leg too short by %.1f mm at %.2f, sole below ground %.1f mm" % [
+			["walk", "run"][run], straightest, most_loaded, most, elbow.x, elbow.y, airborne / 4.0, slide * 1000.0, gap * 1000.0, gap_at, -deepest * 1000.0])
 		if gap > 0.004 or slide > 0.002 or deepest < -0.012 or (airborne > 0) != (run == 1) or most_loaded > (50.0 if run else 25.0):
 			push_error("the gait is broken")
 	# The hero himself through the camera of the game, slowed down: from standing to a full stop.

@@ -210,8 +210,11 @@ func free_hand(i: int) -> Vector3:
 	var angle := 0.06 + 0.36 * swing
 	var length := 0.572 - 0.018 * maxf(swing, 0.0)
 	var walk := SHOULDER * Vector3(side, 1, 1) + Vector3(side * 0.07, -cos(angle) * length, sin(angle) * length)
-	# Running, it is folded at a right angle and drives from the hip to the chest.
+	# Running, it is folded and drives from the hip to the chest; the elbow opens a little at both ends.
 	var run := Vector3(side * 0.25, 0.05, -0.05).lerp(Vector3(side * 0.14, 0.31, 0.33), 0.5 + 0.5 * swing)
+	var shoulder := SHOULDER * Vector3(side, 1, 1)
+	var fold := deg_to_rad(lerpf(92.0, 72.0, swing * swing))
+	run = shoulder + (run - shoulder).normalized() * sqrt(UPPER * UPPER + LOWER * LOWER + 2.0 * UPPER * LOWER * cos(fold))
 	return walk.lerp(run, _run)
 
 func collapse() -> void:
