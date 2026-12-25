@@ -102,13 +102,28 @@ func _cloud(node: CPUParticles3D, size: float, amount: int, lifetime: float) -> 
 	node.color_ramp = fade
 	add_child(node)
 
-## True on salt and clay, false on boards, tiles and brine.
-func _bare(at: Vector2) -> bool:
+## What lies under a point: salt, clay, wood, tile or brine.
+func surface(at: Vector2) -> String:
 	var x := clampi(int(at.x + 0.5), 0, int(_weights["width"]) - 1)
 	var y := clampi(int(at.y + 0.5), 0, int(_weights["height"]) - 1)
 	var pixel := (y * int(_weights["width"]) + x) * 4
 	var pixels: PackedByteArray = _weights["pixels"]
-	return pixels[pixel + 1] == 0 and pixels[pixel + 2] == 0 and pixels[pixel + 3] == 0
+	for k in [1, 2, 3, 0]:
+		if pixels[pixel + k] > 127:
+			return ["clay", "wood", "tile", "brine"][k]
+	return "salt"
+
+func _bare(at: Vector2) -> bool:
+	return surface(at) in ["salt", "clay"]
+
+## Places covered with brine, one per metre.
+func brine() -> PackedVector2Array:
+	var out := PackedVector2Array()
+	var pixels: PackedByteArray = _weights["pixels"]
+	for i in range(3, pixels.size(), 4):
+		if pixels[i] > 127:
+			out.append(Vector2((i / 4) % int(_weights["width"]), (i / 4) / int(_weights["width"])))
+	return out
 
 func _step(actor: Actor, side: float) -> void:
 	var place := actor.global_transform * Transform3D(Basis.IDENTITY, Vector3(side * 0.09, 0.015, 0.2))

@@ -5,7 +5,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 option(ASH_EXTENSION "Build the Godot extension" ON)
 
-add_library(ash_core STATIC core/src/map.cc core/src/game.cc core/src/story.cc core/src/items.cc)
+add_library(ash_core STATIC core/src/map.cc core/src/game.cc core/src/story.cc core/src/items.cc core/src/sound.cc)
 target_include_directories(ash_core PUBLIC core/include)
 set_target_properties(ash_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 if(MSVC)
@@ -25,6 +25,9 @@ add_test(NAME combat COMMAND combat_tests ${CMAKE_SOURCE_DIR}/game/maps/salt_sta
 add_executable(story_tests tests/story_tests.cc)
 target_link_libraries(story_tests PRIVATE ash_core)
 add_test(NAME story COMMAND story_tests ${CMAKE_SOURCE_DIR}/game/maps/salt_station.ashmap ${CMAKE_SOURCE_DIR}/game/data/units.txt ${CMAKE_SOURCE_DIR}/game/data/story.txt ${CMAKE_SOURCE_DIR}/game/data/items.txt)
+add_executable(sound_tests tests/sound_tests.cc)
+target_link_libraries(sound_tests PRIVATE ash_core)
+add_test(NAME sound COMMAND sound_tests)
 
 if(ASH_EXTENSION)
   set(GODOTCPP_API_VERSION "4.8" CACHE STRING "" FORCE)

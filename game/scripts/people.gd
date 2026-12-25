@@ -113,10 +113,10 @@ func _with_news(step: Callable) -> bool:
 	for thing: Dictionary in _fight.game.bag():
 		var more: int = thing["count"] - before.get(thing["id"], 0)
 		if more > 0:
-			ui.news("Получено: %s" % thing["name"] + (" ×%d" % more if more > 1 else ""))
+			ui.news("Получено: %s" % thing["name"] + (" ×%d" % more if more > 1 else ""), "take")
 	var change := _fight.game.story_var("salt") - salt
 	if change != 0:
-		ui.news("Соль: %+d" % change)
+		ui.news("Соль: %+d" % change, "salt")
 	change = int(_fight.game.units()[Fight.HERO]["health"]) - health
 	if change > 0:
 		ui.news("Здоровье: %+d" % change)

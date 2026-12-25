@@ -97,7 +97,7 @@ func take(item: String) -> void:
 		return
 	for thing: Dictionary in found:
 		if item.is_empty() or thing["id"] == item:
-			_people.ui.news("Взято: %s" % thing["name"] + (" ×%d" % thing["count"] if thing["count"] > 1 else ""))
+			_people.ui.news("Взято: %s" % thing["name"] + (" ×%d" % thing["count"] if thing["count"] > 1 else ""), "take")
 	_refresh()
 	_people.announce()
 	if _boxes[_open]["items"].is_empty():

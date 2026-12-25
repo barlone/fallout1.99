@@ -3,6 +3,7 @@ extends CanvasLayer
 ## Conversation panel, list of errands and short news.
 
 signal reply_chosen(index: int)
+signal announced(sound: String)
 
 const NAME := Color("ffcf8a")
 
@@ -126,7 +127,8 @@ func fill_journal(entries: Array[Dictionary]) -> void:
 			_entries.add_child(head)
 			_entries.add_child(text)
 
-func news(text: String) -> void:
+func news(text: String, sound := "news") -> void:
+	announced.emit(sound)
 	var label := Label.new()
 	label.text = text
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

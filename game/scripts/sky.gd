@@ -125,6 +125,13 @@ func set_weather(kind: String, at_once := false) -> void:
 func wetness() -> float:
 	return _wet
 
+func rainfall() -> float:
+	return _now["rain"]
+
+## 0 by day, 1 in the dark.
+func night() -> float:
+	return maxf(smoothstep(20.0, 21.5, hour), 1.0 - smoothstep(4.5, 5.8, hour))
+
 func wind() -> float:
 	return _now["wind"]
 

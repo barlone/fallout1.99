@@ -10,7 +10,7 @@ var bag := PanelContainer.new()
 
 var _things := VBoxContainer.new()
 var _bag_title := Label.new()
-var _search := PanelContainer.new()
+var search := PanelContainer.new()
 var _found := VBoxContainer.new()
 var _search_title := Label.new()
 
@@ -23,17 +23,17 @@ func _init() -> void:
 	bag.offset_top = 18
 	bag.visible = false
 
-	_frame(_search, _search_title, _found)
-	_search.anchor_left = 0.5
-	_search.anchor_right = 0.5
-	_search.anchor_top = 1.0
-	_search.anchor_bottom = 1.0
-	_search.offset_left = -230
-	_search.offset_right = 230
-	_search.offset_top = -18
-	_search.offset_bottom = -18
-	_search.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_search.visible = false
+	_frame(search, _search_title, _found)
+	search.anchor_left = 0.5
+	search.anchor_right = 0.5
+	search.anchor_top = 1.0
+	search.anchor_bottom = 1.0
+	search.offset_left = -230
+	search.offset_right = 230
+	search.offset_top = -18
+	search.offset_bottom = -18
+	search.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	search.visible = false
 
 func _frame(panel: PanelContainer, title: Label, list: VBoxContainer) -> void:
 	panel.add_theme_stylebox_override("panel", TalkUi._box(FightUi.PANEL, 16))
@@ -120,10 +120,10 @@ func open_search(box: Dictionary) -> void:
 		row.add_child(_button("Взять", taken.emit.bind(thing["id"])))
 		_found.add_child(row)
 	_found.add_child(_button("Enter  Взять всё", taken.emit.bind(""), true))
-	_search.visible = true
+	search.visible = true
 
 func close_search() -> void:
-	_search.visible = false
+	search.visible = false
 
 func bag_rect() -> Rect2:
 	return bag.get_global_rect()

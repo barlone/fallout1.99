@@ -287,6 +287,20 @@ func update_view(hero: Vector3, to_camera: Vector3, delta: float) -> void:
 		roof["material"].set_shader_parameter("fade", roof["fade"])
 		_apply_view(roof["material"], hero, to_camera)
 
+## Index of the roofed room at a point, or -1.
+func room_at(at: Vector2, margin := 0.0) -> int:
+	for i in _roofs.size():
+		if (_roofs[i]["rect"] as Rect2).grow(margin).has_point(at):
+			return i
+	return -1
+
+func room(index: int) -> Rect2:
+	return _roofs[index]["rect"]
+
+## 0 in the open, 1 inside; follows the roof that lifts over the hero.
+func under_roof() -> float:
+	return _roofs.reduce(func(most: float, roof: Dictionary) -> float: return maxf(most, roof["fade"]), 0.0)
+
 func _apply_view(material: ShaderMaterial, hero: Vector3, to_camera: Vector3) -> void:
 	material.set_shader_parameter("hero", hero + Vector3(0, 0.9, 0))
 	material.set_shader_parameter("to_camera", to_camera)

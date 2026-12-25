@@ -11,6 +11,7 @@ var people := People.new()
 var bag := Bag.new()
 var hero: Walker
 var effects := Effects.new()
+var sounds := Sounds.new()
 var camera := Camera3D.new()
 var marker := MeshInstance3D.new()
 var label := Label.new()
@@ -47,6 +48,10 @@ func _ready() -> void:
 	people.setup(fight, camera, world)
 	add_child(bag)
 	bag.setup(fight, people, camera)
+	add_child(sounds)
+	if not OS.get_cmdline_user_args().is_empty():
+		sounds.settings = ""
+	sounds.setup(world, sky, fight, effects, people, bag)
 	focus = hero.position
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.near = 1.0
@@ -61,15 +66,18 @@ func _ready() -> void:
 	# Automatic checks keep a steady sky, so that their pictures and numbers can be compared.
 	sky.changing = OS.get_cmdline_user_args().is_empty()
 	# A check must not catch what the person at the computer is typing elsewhere.
-	for key: String in ["--bench", "--frames", "--tour", "--duel", "--story", "--loot", "--vest", "--figures", "--cost"]:
+	for key: String in ["--bench", "--frames", "--tour", "--duel", "--story", "--loot", "--vest", "--figures", "--cost", "--listen"]:
 		if OS.get_cmdline_user_args().has(key) and not OS.get_cmdline_user_args().has("--focus"):
 			DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_NO_FOCUS, true)
+			AudioServer.set_bus_mute(0, true)
 	if OS.get_cmdline_user_args().has("--bench"):
 		_bench()
 	elif OS.get_cmdline_user_args().has("--cost"):
 		_cost()
 	elif OS.get_cmdline_user_args().has("--frames"):
 		_frames()
+	elif _argument("--listen", ""):
+		_listen(_argument("--listen", ""))
 	elif _argument("--tour", ""):
 		_tour(_argument("--tour", ""))
 	elif _argument("--figures", ""):
@@ -82,6 +90,13 @@ func _ready() -> void:
 		_vest(_argument("--vest", ""))
 	elif _argument("--story", ""):
 		_story(_argument("--story", ""))
+
+func _quit(code := 0) -> void:
+	if not OS.get_cmdline_user_args().is_empty():
+		print("SOUNDS ", " ".join(sounds.played.keys()))
+	sounds.silence()
+	await get_tree().create_timer(0.15, true, false, true).timeout
+	get_tree().quit(code)
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
@@ -168,12 +183,15 @@ func _unhandled_input(event: InputEvent) -> void:
 					get_tree().reload_current_scene()
 			KEY_F2, KEY_F3, KEY_F4, KEY_F5: sky.set_quality(event.physical_keycode - KEY_F2, get_viewport())
 			KEY_F1: help = not help
+			KEY_M: sounds.toggle_mute()
+			KEY_MINUS, KEY_KP_SUBTRACT: sounds.change_volume(-0.1)
+			KEY_EQUAL, KEY_KP_ADD: sounds.change_volume(0.1)
 			KEY_F11:
 				var full := get_window().mode == Window.MODE_FULLSCREEN
 				get_window().mode = Window.MODE_WINDOWED if full else Window.MODE_FULLSCREEN
 			KEY_ESCAPE:
 				print("QUIT by Esc")
-				get_tree().quit()
+				_quit()
 
 func _click(screen: Vector2, run: bool) -> void:
 	var foe := fight.foe_at(screen)
@@ -229,11 +247,12 @@ func _update_camera(delta: float) -> void:
 	camera.position = focus + Vector3(0, 0.8, 0) + to_camera * 70.0
 	world.update_view(hero.position, to_camera, delta)
 	sky.apply(world.lamps, focus, zoom, camera)
+	sounds.follow(focus, yaw, zoom)
 
 func _update_label() -> void:
-	var text := "%s   %02d:%02d, %s   соль: %d   здоровье: %d   %d FPS   качество: %s" % [world.map.info()["name"], int(sky.hour), int(fmod(sky.hour, 1.0) * 60.0), sky.weather, fight.game.story_var("salt"), fight.game.units()[0]["health"], Engine.get_frames_per_second(), QUALITY[sky.quality]]
+	var text := "%s   %02d:%02d, %s   соль: %d   здоровье: %d   %d FPS   качество: %s   звук: %s" % [world.map.info()["name"], int(sky.hour), int(fmod(sky.hour, 1.0) * 60.0), sky.weather, fight.game.story_var("salt"), fight.game.units()[0]["health"], Engine.get_frames_per_second(), QUALITY[sky.quality], sounds.describe()]
 	if help and not people.talking():
-		text += "\n\nЛКМ: идти, двойной щелчок: бежать\nКолесо: масштаб   Q / E: поворот\nWASD или правая кнопка: сдвиг   Пробел: к герою\nT: время суток   Y: погода   F2–F5: качество\nF11: во весь экран   F1: скрыть подсказку\nЩелчок по жителю: разговор, по ящику или телу: обыск\nI: сумка   J: дела\nВ бою: щелчок по врагу: атака, по земле: шаг   H: лечиться"
+		text += "\n\nЛКМ: идти, двойной щелчок: бежать\nКолесо: масштаб   Q / E: поворот\nWASD или правая кнопка: сдвиг   Пробел: к герою\nT: время суток   Y: погода   F2–F5: качество\n- / =: громкость   M: без звука\nF11: во весь экран   F1: скрыть подсказку\nЩелчок по жителю: разговор, по ящику или телу: обыск\nI: сумка   J: дела\nВ бою: щелчок по врагу: атака, по земле: шаг   H: лечиться"
 	label.text = text
 
 func _shot(path: String) -> void:
@@ -270,7 +289,71 @@ func _tour(folder: String) -> void:
 			Engine.time_scale = 1.0
 		await get_tree().create_timer(0.9).timeout
 		await _shot(folder.path_join(stop[0] + ".png"))
-	get_tree().quit()
+	_quit()
+
+## Records what the player would hear in different places, one file each.
+func _listen(folder: String) -> void:
+	var recorder := AudioEffectRecord.new()
+	AudioServer.add_bus_effect(AudioServer.get_bus_index("Game"), recorder)
+	await get_tree().create_timer(2.5).timeout # until the sounds are computed
+	var record := func(title: String, begin: bool) -> void:
+		if begin:
+			sounds.played.clear()
+			recorder.set_recording_active(true)
+			return
+		recorder.set_recording_active(false)
+		recorder.get_recording().save_to_wav(folder.path_join("listen_%s.wav" % title))
+		print("LISTEN %s: %s" % [title, sounds.played])
+	if _argument("--part", "") == "fight":
+		record.call("fight", true)
+		await _approach(1)
+		await _play(folder, 1)
+		await get_tree().create_timer(2.0).timeout
+		record.call("fight", false)
+		_quit()
+		return
+	fight.peaceful = true
+	await _check_volume()
+	for stop: Array in [
+		["clay", Vector2(25, 24), Vector2(25, 34), 12.0, "ясно"], ["salt", Vector2(34, 30), Vector2(34, 40), 12.0, "ясно"],
+		["canteen", Vector2(14, 33.5), Vector2(14, 30), 12.0, "ясно"], ["pump", Vector2(35, 12), Vector2(32, 7.5), 12.0, "ясно"],
+		["pools", Vector2(14.5, 37), Vector2(14.5, 44), 12.0, "ясно"], ["night", Vector2(30, 30), Vector2(30, 34), 23.0, "ясно"],
+		["rain", Vector2(25, 24), Vector2(25, 34), 12.0, "дождь"], ["rain_roof", Vector2(14, 33.5), Vector2(14, 30), 12.0, "дождь"],
+		["storm", Vector2(25, 24), Vector2(25, 34), 12.0, "соляная буря"]]:
+		hero.halt()
+		hero.position = Vector3(stop[1].x, 0, stop[1].y)
+		hero.follow(PackedVector2Array())
+		focus = hero.position
+		sky.hour = stop[3]
+		sky.set_weather(stop[4], true)
+		await get_tree().create_timer(1.6).timeout
+		record.call(stop[0], true)
+		await get_tree().create_timer(1.5).timeout # the place alone
+		if not walk_to(stop[2], true):
+			push_error("no way in " + stop[0])
+		await get_tree().create_timer(2.2).timeout
+		record.call(stop[0], false)
+	_quit()
+
+## The volume keys, and that the choice survives a restart.
+func _check_volume() -> void:
+	sounds.settings = "user://check.cfg"
+	var seen: Array[String] = []
+	for key: Key in [KEY_MINUS, KEY_M, KEY_M, KEY_EQUAL, KEY_EQUAL, KEY_M]:
+		_send_key(key)
+		for i in 3:
+			await get_tree().process_frame
+		seen.append(sounds.describe())
+	sounds.volume = 0.1
+	sounds.muted = false
+	sounds.load_settings()
+	seen.append("%.1f %s" % [sounds.volume, sounds.muted])
+	DirAccess.remove_absolute(sounds.settings)
+	sounds.settings = ""
+	if ",".join(seen) != ",".join(["60%", "выкл", "60%", "70%", "80%", "выкл", "0.8 true"]):
+		push_error("volume keys: %s" % [seen])
+	else:
+		print("LISTEN volume keys ok")
 
 ## Everyone in a row, close up: standing, moving, striking and fallen.
 func _figures(folder: String) -> void:
@@ -348,7 +431,7 @@ func _figures(folder: String) -> void:
 		await snap.call("run_dry" if weather == "ясно" else "run_wet", 2.4)
 		while hero.is_walking():
 			await get_tree().process_frame
-	get_tree().quit()
+	_quit()
 
 ## Sends a real click at a known spot and expects the hero to end up there.
 func _check_mouse() -> void:
@@ -433,7 +516,7 @@ func _loot(folder: String) -> void:
 	await get_tree().create_timer(0.5).timeout
 	await _shot(folder.path_join("bag.png"))
 	print("LOOT second weapon: ", game.weapons(0)[1]["name"])
-	get_tree().quit()
+	_quit()
 
 ## The long way: remedies, three fights, three plates, a vest from Osten.
 func _vest(folder: String) -> void:
@@ -478,7 +561,7 @@ func _vest(folder: String) -> void:
 		await get_tree().create_timer(0.6).timeout
 		print("VEST armor %d, bag fits: %s %s" % [game.armor(), get_viewport().get_visible_rect().encloses(bag.ui.bag_rect()), bag.ui.bag_rect()])
 		await _shot(folder.path_join("vest.png"))
-	get_tree().quit()
+	_quit()
 
 func _open_container(index: int) -> bool:
 	var box: Dictionary = fight.game.containers()[index]
@@ -566,7 +649,7 @@ func _story(folder: String) -> void:
 		await get_tree().create_timer(0.3).timeout
 		await _shot(folder.path_join("talk_reward.png"))
 		print("STORY after the fight: road %d, salt %d" % [game.story_var("road"), game.story_var("salt")])
-	get_tree().quit()
+	_quit()
 
 ## Clicks on a resident and waits for the conversation to open.
 func _visit(person: int) -> bool:
@@ -618,7 +701,7 @@ func _duel(folder: String) -> void:
 		_send_key(KEY_R)
 		await get_tree().create_timer(4.0).timeout
 		push_error("R did not restart the game")
-		get_tree().quit(1)
+		_quit(1)
 		return
 	var full: int = fight.game.units()[0]["max_health"]
 	print("DUEL restarted, health ", fight.game.units()[0]["health"], " of ", full)
@@ -636,7 +719,7 @@ func _duel(folder: String) -> void:
 			print("DUEL rested to ", fight.game.units()[0]["health"])
 	Engine.time_scale = 1.0
 	await _shot(folder.path_join("fight_end.png"))
-	get_tree().quit()
+	_quit()
 
 func _approach(foe: int, ambush := false) -> void:
 	var goal := fight.actors[foe].ground_position()
@@ -792,7 +875,7 @@ func _cost() -> void:
 				print("COST %s: кадр %.1f мс, видеокарта %.1f, отрисовка на процессоре %.1f, скрипты %.1f" % [QUALITY[level], ms, gpu / frames, cpu / frames, script / frames])
 			else:
 				print("COST %s, без «%s»: %.1f мс, экономия %+.1f" % [QUALITY[level], title, ms, base - ms])
-	get_tree().quit()
+	_quit()
 
 ## Frame pacing: how evenly frames arrive with and without vertical sync.
 func _frames() -> void:
@@ -815,7 +898,7 @@ func _frames() -> void:
 			var late := frames.filter(func(ms: float) -> bool: return ms > 25.0).size()
 			frames.sort()
 			print("FRAMES %s, синхронизация %s: медиана %.1f, 99%% %.1f, худший %.1f мс, дольше 25 мс: %d из 300 | %s" % [QUALITY[level], "вкл" if synced else "выкл", frames[150], frames[297], frames[299], late, row])
-	get_tree().quit()
+	_quit()
 
 ## Fixed camera orbit at every quality level; prints average and slow frames.
 func _bench() -> void:
@@ -843,14 +926,14 @@ func _bench() -> void:
 	# The player's turn in a fight, with the interface and the reachable hexes on screen.
 	zoom_goal = 18.0
 	if part not in ["", "fight"]:
-		get_tree().quit()
+		_quit()
 		return
 	await _approach(1)
 	for level in 3:
 		sky.set_quality(level, get_viewport())
 		await get_tree().create_timer(1.5).timeout
 		await _measure("бой")
-	get_tree().quit()
+	_quit()
 
 func _measure(view: String) -> void:
 	var frames: Array[float] = []

@@ -1,4 +1,6 @@
 // Thin bridge between the core and Godot; no game rules live here.
+#include <cmath>
+#include <cstdint>
 #include <gdextension_interface.h>
 #include <godot_cpp/classes/ref_counted.hpp>
 #include <godot_cpp/classes/ref.hpp>
@@ -8,6 +10,7 @@
 #include <godot_cpp/variant/typed_array.hpp>
 
 #include "ash/game.h"
+#include "ash/sound.h"
 
 using namespace godot;
 
@@ -35,6 +38,9 @@ protected:
         ClassDB::bind_method(D_METHOD("ground_contact", "pixels_per_metre"), &AshMap::ground_contact);
         ClassDB::bind_method(D_METHOD("ground_weights", "pixels_per_metre"), &AshMap::ground_weights);
         ClassDB::bind_static_method("AshMap", D_METHOD("crack_relief", "size", "cells", "seed"), &AshMap::crack_relief);
+        ClassDB::bind_static_method("AshMap", D_METHOD("sound_list"), &AshMap::sound_list);
+        ClassDB::bind_static_method("AshMap", D_METHOD("sound_rate"), &AshMap::sound_rate);
+        ClassDB::bind_static_method("AshMap", D_METHOD("sound", "name", "variant"), &AshMap::sound);
         ClassDB::bind_method(D_METHOD("find_path", "from", "to"), &AshMap::find_path);
         ClassDB::bind_method(D_METHOD("snap", "point"), &AshMap::snap);
         ClassDB::bind_method(D_METHOD("is_blocked", "point"), &AshMap::is_blocked);
@@ -154,6 +160,37 @@ public:
         PackedByteArray bytes;
         bytes.resize(static_cast<int64_t>(pixels.size()));
         memcpy(bytes.ptrw(), pixels.data(), pixels.size());
+        return bytes;
+    }
+
+    static TypedArray<Dictionary> sound_list()
+    {
+        TypedArray<Dictionary> out;
+        for (const ash::SoundInfo& s : ash::soundList()) {
+            Dictionary d;
+            d["name"] = str(s.name);
+            d["variants"] = s.variants;
+            d["loop"] = s.loop;
+            out.push_back(d);
+        }
+        return out;
+    }
+
+    static int sound_rate() { return ash::kSoundRate; }
+
+    // 16-bit mono samples; touches no engine state, so it may run on any thread.
+    static PackedByteArray sound(const String& name, int variant)
+    {
+        const CharString utf8 = name.utf8();
+        const auto samples = ash::makeSound({ utf8.get_data(), static_cast<std::size_t>(utf8.length()) }, variant);
+        PackedByteArray bytes;
+        bytes.resize(static_cast<int64_t>(samples.size() * 2));
+        uint8_t* out = bytes.ptrw();
+        for (std::size_t i = 0; i < samples.size(); ++i) {
+            const auto v = static_cast<std::uint16_t>(static_cast<std::int16_t>(std::lround(samples[i] * 32767.0f)));
+            out[i * 2] = static_cast<uint8_t>(v & 0xff);
+            out[i * 2 + 1] = static_cast<uint8_t>(v >> 8);
+        }
         return bytes;
     }
 

@@ -4,6 +4,7 @@ extends Node3D
 ## and plays the resulting events one after another.
 
 signal ended
+signal heard(sound: String, at: Vector3) # no place: Vector3.INF
 
 const HERO := 0
 
@@ -153,7 +154,10 @@ func heal(item := "") -> bool:
 		return false
 	if game.in_combat():
 		return players_turn() and _after(game.use(item))
-	return game.use(item)
+	if not game.use(item):
+		return false
+	heard.emit("heal", hero().chest_position())
+	return true
 
 func remedy() -> Dictionary:
 	for thing: Dictionary in game.bag():
@@ -236,10 +240,16 @@ func _show(event: Dictionary) -> void:
 			ui.begin()
 			ui.note("Бой начался")
 			ui.banner("БОЙ")
+			heard.emit("fight_start", Vector3.INF)
+			for foe: int in game.order():
+				if foe != HERO:
+					heard.emit("wake_" + String(units[foe]["kind"]), actors[foe].position)
 			await _wait(0.7)
 		"turn":
 			acting = id
 			ui.turn(id, event["value"])
+			if id == HERO:
+				heard.emit("turn", Vector3.INF)
 			await _wait(0.1 if id == HERO else 0.35)
 		"move":
 			actors[id].running = true
@@ -249,27 +259,33 @@ func _show(event: Dictionary) -> void:
 			await _show_attack(event, units)
 		"death":
 			actors[id].collapse()
+			heard.emit("death_" + String(units[id]["kind"]), actors[id].position)
 			ui.note("%s: гибель" % units[id]["name"])
 			await _wait(0.6)
 		"remedy":
 			ui.heal(id, event["value"])
+			heard.emit("heal", actors[id].chest_position())
 			ui.note("%s: +%d здоровья" % [units[id]["name"], event["value"]])
 			_float(actors[id], "+%d" % event["value"], Color("8fe3a8"))
 			await _wait(0.35)
 		"guard":
 			ui.note("%s занимает оборону" % units[id]["name"])
 			_float(actors[id], "оборона", Color("9fe0ff"))
+			heard.emit("guard", actors[id].chest_position())
 			await _wait(0.25)
 		"end":
 			acting = HERO
 			showing = false
 			if event["value"] < 0:
 				over = true
+				heard.emit("fight_lost", Vector3.INF)
 				ui.banner("Солевар погиб\nR: начать заново", true)
 			else:
 				hero().armed = false
 				ui.banner("Победа" if event["value"] > 0 else "Вы оторвались")
 				ui.note("Бой окончен")
+				if event["value"] > 0:
+					heard.emit("fight_won", Vector3.INF)
 				ended.emit()
 
 func _show_attack(event: Dictionary, units: Array) -> void:
@@ -282,15 +298,22 @@ func _show_attack(event: Dictionary, units: Array) -> void:
 		from.strike(-0.12)
 		await _fly(from, to, event["hit"], event["unit"] == HERO)
 	else:
+		if event["unit"] == HERO:
+			heard.emit("swing", from.chest_position())
 		await from.strike(0.35)
+		if event["unit"] != HERO:
+			heard.emit("bite", from.chest_position())
 	if event["hit"]:
 		to.flinch()
+		heard.emit("hit_shell" if units[event["target"]]["kind"] == "gnawer" else "hit_soft", to.chest_position())
 		effects.burst(to.chest_position(), Color("b8604e") if event["target"] == HERO else Color("e9d9cf"), 14, 2.6)
 		ui.hurt(event["target"], event["value"])
 		_float(to, "-%d" % event["value"], Color("ff8a6a"))
 		ui.note("%s, %s: %d урона" % [units[event["unit"]]["name"], String(tool["name"]).to_lower(), event["value"]])
 	else:
 		_float(to, "мимо", Color("e8e2d8"))
+		if tool["range"] > 1:
+			heard.emit("miss", to.position)
 		ui.note("%s, %s: мимо" % [units[event["unit"]]["name"], String(tool["name"]).to_lower()])
 	await _wait(0.35)
 
@@ -306,6 +329,7 @@ func _fly(from: Actor, to: Actor, hit: bool, dart: bool) -> void:
 	shot.material_override = _world.prop_material
 	add_child(shot)
 	var start := from.muzzle()
+	heard.emit("shot" if dart else "spit", start)
 	effects.burst(start, Color("f2efe8") if dart else Color("a9f0cf"), 9, 1.5)
 	var finish := to.chest_position()
 	if not hit:

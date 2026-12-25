@@ -13,6 +13,7 @@ var _jaws: Array[Node3D] = []
 var _frill: Node3D
 var _time := randf() * 20.0
 var _go := 0.0
+var _steps := 0
 var _bite := 0.0 # jaws or frill: -1 opened wide, 1 snapped
 
 func _init(kind: String, material: Material) -> void:
@@ -114,6 +115,9 @@ func _add_leg(material: Material, hip: Vector3, foot: Vector3, color: Color, thi
 func animate(moving: bool, delta: float) -> void:
 	_time += delta
 	_go = lerpf(_go, 1.0 if moving else 0.0, 1.0 - exp(-14.0 * delta))
+	if moving and int(_phase / PI) != _steps:
+		_steps = int(_phase / PI)
+		stepped.emit(self, 0.0)
 	var breath := sin(_time * 2.2)
 	_trunk.position.y = breath * 0.012 + sin(_phase * 2.0) * 0.02 * _go
 	if _kind == "spitter":
