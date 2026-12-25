@@ -1,0 +1,147 @@
+# Соляная станция: посёлок солеваров на дне высохшего моря.
+# Все координаты в метрах, x вправо, z к зрителю.
+name Соляная станция
+size 64 58
+spawn 25 24.5
+
+# --- земля ---
+area clay 0 19.5 40 3.2
+area clay 24 12 3.2 26
+pool clay 20 16 12 11
+area clay 40 20.5 9 2.6
+pool brine 3 38 11 8
+pool brine 15 40 8 6
+pool brine 4 3 6 5
+
+# --- мастерская ---
+area boards 9 7 12 9
+room adobe 9 7 12 9 2.8
+wall adobe 16 7 16 16 2.8
+door 13 16 1.6
+door 16 12 1.6
+door 21 12 1.6
+window 11 7 1.4
+window 18.5 7 1.4
+window 9 11 1.4
+window 18.5 16 1.4
+roof canvas 9 7 12 9 2.85
+
+# --- насосная ---
+area tile 30 6 9 8
+room copper 30 6 9 8 3.2
+door 30 10 1.6
+door 35 14 1.6
+window 33 6 1.6
+window 39 9.5 1.6
+roof copper 30 6 9 8 3.25
+
+# --- столовая ---
+area boards 8 26 11 9
+room adobe 8 26 11 9 2.8
+wall adobe 8 31.5 13 31.5 2.8
+door 19 30 1.8
+door 13.8 26 1.6
+door 10.5 31.5 1.6
+window 10 26 1.4
+window 11 35 1.4
+window 16 35 1.4
+roof canvas 8 26 11 9 2.85
+
+# --- дом смотрителя ---
+area tile 41 24.5 9 7
+room copper 41 24.5 9 7 2.8
+door 44 24.5 1.6
+wall copper 46.5 24.5 46.5 31.5 2.8
+door 46.5 29 1.6
+window 48.5 24.5 1.4
+window 50 28 1.4
+window 43.5 31.5 1.4
+roof copper 41 24.5 9 7 2.85
+
+# --- мостки к рассолу ---
+area boards 13.6 37 1.8 9
+
+# --- обстановка ---
+prop tank 33 8.5 0 1 1.2
+prop tank 36.5 8.5 0 1 1.2
+prop bench 11.5 8.3 0 1 0.9
+prop bench 18.5 8.3 0 1 0.9
+prop crate 10 14.8 12 1 0.6
+prop crate 11 14.9 -8 0.8 0.5
+prop crate 19.8 14.8 5 1 0.6
+prop table 11 28.6 0 1 1.0
+prop table 15.8 29 90 1 1.0
+prop table 15.8 32.8 90 1 1.0
+prop bench 9.8 34 0 1 0.9
+prop chimney 11.2 25.6 0 1 0
+prop chimney 36.8 5.6 0 1.1 0
+prop table 43.2 27.8 0 1 1.0
+prop crate 48.8 30.5 20 0.9 0.6
+prop windmill 27.8 17.2 0 1 1.0
+prop windmill 53 14 40 1.2 1.2
+prop windmill 6 22.6 -30 0.9 1.0
+prop awning 22 19 0 1 0
+prop awning 30.5 23.5 90 1 0
+prop crate 22.6 18.6 15 1 0.6
+prop crate 31 24 40 1 0.6
+prop saltpile 5 36 0 1.2 1.3
+prop saltpile 17 38 50 1 1.1
+prop saltpile 24 40 20 1.4 1.5
+prop saltpile 27.5 42 80 1 1.1
+prop crystal 2 14 0 1.4 0.9
+prop crystal 4.2 15 60 0.9 0.7
+prop crystal 43 6 20 1.6 1.0
+prop crystal 45 7 110 1 0.7
+prop crystal 58 22 0 1.8 1.1
+prop crystal 60 24 75 1.1 0.8
+prop crystal 33 44 35 1.5 1.0
+prop crystal 25 3 10 1.2 0.8
+prop crystal 58 4 200 1.5 0.9
+# корпус выброшенного баркаса: шпангоуты
+prop rib 42 41 0 0.7 0
+prop rib 44 41 0 0.9 0
+prop rib 46 41 0 1.05 0
+prop rib 48 41 0 1.1 0
+prop rib 50 41 0 1.05 0
+prop rib 52 41 0 0.95 0
+prop rib 54 41 0 0.75 0
+prop keel 48 41 0 1 0
+prop lamp 23.5 16.4 0 1 0.4
+prop lamp 29 21.5 0 1 0.4
+prop lamp 39.6 23.6 0 1 0.4
+prop lamp 20 24 0 1 0.4
+prop lamp 13.2 36.6 0 1 0.4
+
+# --- обитатели дна ---
+foe gnawer 38.8 22.3 road
+foe gnawer 50 37.5 hull
+foe spitter 53.5 38.5 hull
+foe gnawer 14.5 47.8 pier
+
+# --- жители: имя в story.txt, x z поворот имя ---
+person rada 23.5 21 40 Рада
+person osten 34.8 10.4 0 Остен
+person tavia 13.5 28.6 90 Тавия
+person ilm 16.5 36.6 -60 Ильм
+
+# --- находки: x z предмет сколько ... : название ---
+cache 10 14.8 darts 6 : Ящик с инструментом
+cache 19.8 14.8 bandage 1 : Ящик
+cache 18.5 8.3 darts 3 : Верстак
+cache 22.6 18.6 bandage 1 : Ящик под навесом
+prop chest 45.5 39 20 1 0.5
+cache 45.5 39 hook 1 crystal 2 : Корабельный сундук
+prop pack 55 16 0 1 0
+cache 55 16 darts 5 bandage 2 letter 1 : Потерянный рюкзак
+
+# --- свет: x z высота радиус сила r g b ---
+light 23.5 16.4 2.6 7 2.2 1.0 0.72 0.42
+light 29 21.5 2.6 7 2.2 1.0 0.72 0.42
+light 39.6 23.6 2.6 7 2.2 1.0 0.72 0.42
+light 20 24 2.6 7 2.2 1.0 0.72 0.42
+light 13.2 36.6 2.6 7 2.2 1.0 0.72 0.42
+light 12.5 11 2.3 7 1.6 1.0 0.80 0.55
+light 18.5 12.5 2.3 6 1.6 1.0 0.80 0.55
+light 34.5 10 2.7 7 1.8 0.45 0.95 0.90
+light 15 30.5 2.3 7 1.6 1.0 0.76 0.48
+light 44 28 2.3 6 1.6 1.0 0.80 0.55

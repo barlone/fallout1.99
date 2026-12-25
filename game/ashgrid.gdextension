@@ -1,0 +1,8 @@
+[configuration]
+entry_symbol = "ash_library_init"
+compatibility_minimum = "4.8"
+reloadable = false
+
+[libraries]
+windows.x86_64 = "res://bin/libashgrid.dll"
+linux.x86_64 = "res://bin/libashgrid.so"

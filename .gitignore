@@ -1,0 +1,6 @@
+.tools/
+third_party/godot-cpp/
+build/
+game/.godot/
+game/bin/
+shots/
